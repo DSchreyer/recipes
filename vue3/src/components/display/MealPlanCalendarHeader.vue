@@ -103,7 +103,7 @@ watch(() => date.value, (newValue, oldValue) => {
 }
 
 .plan-head__picker {
-    width: 8.5rem;
+    width: 11.5rem;
     margin-left: .35rem;
 }
 

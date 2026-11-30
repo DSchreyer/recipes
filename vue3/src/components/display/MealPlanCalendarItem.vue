@@ -106,7 +106,7 @@ const ink = computed(() => {
 
 .cv-meal__accent {
     flex: none;
-    width: 3px;
+    width: 4px;
     background: var(--meal-ink);
 }
 

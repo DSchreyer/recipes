@@ -297,8 +297,8 @@ function dropCalendarItemOnDate(undefinedItem: IMealPlanNormalizedCalendarItem, 
 
 .theme-default :deep(.cv-meal) {
     border-radius: 8px;
-    background-color: color-mix(in srgb, var(--meal-ink, rgb(var(--v-theme-primary))) 10%, rgb(var(--v-theme-surface)));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--meal-ink, rgb(var(--v-theme-primary))) 24%, transparent);
+    background-color: color-mix(in srgb, var(--meal-ink, rgb(var(--v-theme-primary))) 13%, rgb(var(--v-theme-surface)));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--meal-ink, rgb(var(--v-theme-primary))) 30%, transparent);
     transition: box-shadow .15s ease;
 }
 
