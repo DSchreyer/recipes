@@ -39,8 +39,8 @@
                     <section v-for="group in groups" :key="group.axis" class="merkmale__group">
                         <h3 class="merkmale__axis">{{ group.axis }}</h3>
                         <div class="merkmale__chips">
-                            <v-chip v-for="value in group.values" :key="value" size="small" label
-                                    variant="tonal">{{ value }}</v-chip>
+                            <v-chip v-for="value in group.values" :key="value.value" size="small" label
+                                    variant="tonal">{{ value.value }}</v-chip>
                         </div>
                     </section>
                 </v-card-text>

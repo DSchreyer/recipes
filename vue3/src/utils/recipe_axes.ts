@@ -5,68 +5,96 @@
  * tree is flat, so a recipe carries the shelf, the country and the region as three
  * siblings. For a chip we want one value per axis: strip the axis, drop the shelf
  * segment when a deeper one exists, keep the most specific label.
+ *
+ * Every value carries the keyword id it came from, so a chip can still link to the
+ * search it describes once the raw list is no longer rendered.
  */
 
 export interface AxisChip {
     axis: string
     value: string
+    /** the keyword this value was read from */
+    id?: number
+}
+
+export interface KeywordValue {
+    value: string
+    id?: number
 }
 
 export interface KeywordGroup {
     axis: string
-    values: string[]
+    values: KeywordValue[]
+}
+
+interface KeywordLike {
+    label?: string
+    id?: number
 }
 
 const AXES: string[] = ['Herkunft', 'Beilage', 'Hauptzutat', 'Aufwand']
 
 const OTHER = 'Weitere'
 
-function labels(keywords?: { label?: string }[] | null): string[] {
-    if (!keywords) return []
-    return keywords.map(k => k.label).filter((l): l is string => !!l)
+interface KeywordPath {
+    parts: string[]
+    id?: number
 }
 
-function pathsUnder(labels: string[], axis: string): string[][] {
-    return labels
-        .filter(l => l.startsWith(axis + '::'))
-        .map(l => l.split('::').filter(s => s.length > 0))
-        .filter(p => p.length > 1)
+function paths(keywords?: KeywordLike[] | null): KeywordPath[] {
+    if (!keywords) return []
+    const out: KeywordPath[] = []
+    for (const keyword of keywords) {
+        const label = keyword.label
+        if (!label) continue
+        const parts = label.split('::').filter(s => s.length > 0)
+        if (parts.length === 0) continue
+        out.push({parts, id: keyword.id})
+    }
+    return out
+}
+
+function pathsUnder(all: KeywordPath[], axis: string): KeywordPath[] {
+    return all.filter(p => p.parts[0] === axis && p.parts.length > 1)
 }
 
 /** one chip per axis: the most specific value the recipe carries for it */
-export function axisChips(keywords?: { label?: string }[] | null): AxisChip[] {
-    const all = labels(keywords)
+export function axisChips(keywords?: KeywordLike[] | null): AxisChip[] {
+    const all = paths(keywords)
     const chips: AxisChip[] = []
     for (const axis of AXES) {
-        const paths = pathsUnder(all, axis)
-        if (paths.length === 0) continue
+        const under = pathsUnder(all, axis)
+        if (under.length === 0) continue
         // longest path = most specific value (Italien::Toskana beats Italien)
-        const deepest = paths.reduce((a, b) => (b.length > a.length ? b : a))
-        chips.push({axis, value: capitalise(deepest[deepest.length - 1])})
+        const deepest = under.reduce((a, b) => (b.parts.length > a.parts.length ? b : a))
+        const leaf = deepest.parts[deepest.parts.length - 1]
+        chips.push({axis, value: capitalise(leaf), id: deepest.id})
     }
     return chips
 }
 
 /**
- * Every keyword, grouped by axis for the "Alle Merkmale" dialog. Anything outside
- * the four cooking axes (Rezepttyp, machine tags like "atlas:…") lands in "Weitere"
- * so no information is silently dropped.
+ * Every keyword, grouped by axis for the expanded view. Anything outside the four
+ * cooking axes (Rezepttyp, machine tags like "atlas:…") lands in "Weitere" so no
+ * information is silently dropped.
  */
-export function groupedKeywords(keywords?: { label?: string }[] | null): KeywordGroup[] {
-    const all = labels(keywords)
+export function groupedKeywords(keywords?: KeywordLike[] | null): KeywordGroup[] {
+    const all = paths(keywords)
     const groups: KeywordGroup[] = []
 
     for (const axis of AXES) {
-        const values = unique(pathsUnder(all, axis).map(p => p[p.length - 1]).map(capitalise))
+        const values = uniqueValues(pathsUnder(all, axis).map(p => ({
+            value: capitalise(p.parts[p.parts.length - 1]),
+            id: p.id,
+        })))
         if (values.length > 0) groups.push({axis, values})
     }
 
-    const rest = all
-        .filter(l => !AXES.some(a => l.startsWith(a + '::')))
-        .map(readable)
-        .filter(v => v.length > 0)
-    const other = unique(rest)
-    if (other.length > 0) groups.push({axis: OTHER, values: other})
+    const rest = uniqueValues(all
+        .filter(p => !AXES.includes(p.parts[0]))
+        .map(p => ({value: readable(p.parts), id: p.id}))
+        .filter(v => v.value.length > 0))
+    if (rest.length > 0) groups.push({axis: OTHER, values: rest})
 
     return groups
 }
@@ -76,14 +104,19 @@ export function groupedKeywords(keywords?: { label?: string }[] | null): Keyword
  * such as "atlas:bistecca-fiorentina" is shown as it is, lower case — it is a key,
  * not a word, and capitalising it invents a name nobody uses.
  */
-function readable(label: string): string {
-    const parts = label.split('::').filter(s => s.length > 0)
-    const leaf = parts.length > 1 ? parts[parts.length - 1] : parts[0] ?? label
+function readable(parts: string[]): string {
+    const leaf = parts.length > 1 ? parts[parts.length - 1] : parts[0] ?? ''
     return leaf.includes(':') ? leaf : capitalise(leaf)
 }
 
-function unique(values: string[]): string[] {
-    return [...new Set(values)].sort((a, b) => a.localeCompare(b, 'de'))
+/** same leaf shown twice (two spellings, or a merge that has not run) collapses to one */
+function uniqueValues(values: KeywordValue[]): KeywordValue[] {
+    const seen = new Map<string, KeywordValue>()
+    for (const value of values) {
+        const key = value.value.toLocaleLowerCase('de')
+        if (!seen.has(key)) seen.set(key, value)
+    }
+    return [...seen.values()].sort((a, b) => a.value.localeCompare(b.value, 'de'))
 }
 
 function capitalise(value: string): string {

@@ -27,7 +27,7 @@
                     </span>
                         <recipe-context-menu :recipe="recipe" :servings="servings" v-if="useUserPreferenceStore().isAuthenticated"></recipe-context-menu>
                     </v-sheet>
-                    <keywords-component variant="flat" class="ms-1" :keywords="recipe.keywords"></keywords-component>
+                    <recipe-keywords class="ms-1 mt-1" :keywords="recipe.keywords"></recipe-keywords>
                     <private-recipe-badge :users="recipe.shared" v-if="recipe._private"></private-recipe-badge>
                     <v-sheet class="ps-2 text-disabled">
                         {{ recipe.description }}
@@ -89,7 +89,7 @@
 
                             <cook-log-quick :recipe="recipe" :servings="servings" class="mt-2" @saved="onCooked"></cook-log-quick>
 
-                            <keywords-component variant="flat" class="mt-4" :keywords="recipe.keywords"></keywords-component>
+                            <recipe-keywords class="mt-4" :keywords="recipe.keywords"></recipe-keywords>
 
                         </v-card-text>
 
@@ -204,7 +204,7 @@ import StepsOverview from "@/components/display/StepsOverview.vue";
 import RecipeActivity from "@/components/display/RecipeActivity.vue";
 import CookLogQuick from "@/components/display/CookLogQuick.vue";
 import RecipeContextMenu from "@/components/inputs/RecipeContextMenu.vue";
-import KeywordsComponent from "@/components/display/KeywordsBar.vue";
+import RecipeKeywords from "@/components/display/RecipeKeywords.vue";
 import RecipeImage from "@/components/display/RecipeImage.vue";
 import ExternalRecipeViewer from "@/components/display/ExternalRecipeViewer.vue";
 import {useWakeLock} from "@vueuse/core";

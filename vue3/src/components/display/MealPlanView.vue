@@ -5,6 +5,7 @@
                 <!-- TODO add hint about CTRL key while drag/drop -->
                 <!-- TODO multi selection? date range selection ? -->
                 <calendar-view
+                    :class="{'plan--month': useUserPreferenceStore().deviceSettings.mealplan_displayPeriod == 'month'}"
                     :locale="locale"
                     :show-date="calendarDate"
                     :items="planItems"
@@ -175,83 +176,109 @@ function dropCalendarItemOnDate(undefinedItem: IMealPlanNormalizedCalendarItem, 
 
 
 <style scoped>
-/* TODO remove unused styles */
-
-.slide-fade-enter-active {
-    transition: all 0.3s ease;
-}
-
-.slide-fade-leave-active {
-    transition: all 0.1s cubic-bezier(1, 0.5, 0.8, 1);
-}
-
-.slide-fade-enter,
-.slide-fade-leave-to {
-    transform: translateY(10px);
-    opacity: 0;
-}
-
-.calender-row {
-    height: calc(100vh - 140px);
-}
-
-.calender-parent {
-    display: flex;
-    flex-direction: column;
-    flex-grow: 1;
-    overflow-x: hidden;
-    overflow-y: hidden;
-    height: 100%
-}
-
-.cv-item {
-    white-space: inherit !important;
-    padding: 0;
-    border-radius: 3px !important;
-}
-
-
-.isHovered {
-    box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15) !important;
-}
-
-.cv-day.draghover {
-    box-shadow: inset 0 0 0.2em 0.2em rgb(221, 191, 134) !important;
-}
-
-.modal-backdrop {
-    opacity: 0.5;
-}
-
 /*
-**************************************************************
-This theme is the default shipping theme, it includes some
-decent defaults, but is separate from the calendar component
-to make it easier for users to implement their own themes w/o
-having to override as much.
-**************************************************************
-*/
+ * Kitchen language for vue-simple-calendar: cream day cells, hairline grid, the
+ * weekday names as micro labels, today's number in the clay tone. The library's own
+ * default.css is still imported (it does the layout), these rules only repaint it.
+ * The calendar is a child component, so every rule for its internals needs :deep();
+ * the plain `.theme-default .cv-item` rules this block used to hold compiled to
+ * `…[data-v-…]` and never matched anything.
+ */
 
-/* Header */
-
-.theme-default .cv-header,
-.theme-default .cv-header-day {
-    background-color: #f0f0f0;
+.theme-default {
+    /* the library paints the first of the month magenta (#fcf) */
+    --cal-fom-name-bg: transparent;
 }
 
-.theme-default .cv-header .periodLabel {
-    font-size: 1.5em;
+/* header */
+
+.theme-default :deep(.cv-header-days) {
+    border: 0;
+    background: transparent;
 }
 
-/* Grid */
-
-.theme-default .cv-weeknumber {
-    background-color: #e0e0e0;
-    border-color: #ccc;
-    color: #808080;
+.theme-default :deep(.cv-header-day) {
+    padding: .55rem .6rem .4rem;
+    border: 0;
+    background: transparent;
+    font-size: .64rem;
+    font-weight: 700;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: rgba(var(--v-theme-on-surface), .42);
 }
 
-.theme-default .cv-weeknumber span {
+/* grid */
+
+.theme-default :deep(.cv-weeks),
+.theme-default :deep(.cv-week) {
+    border: 0;
+}
+
+.theme-default :deep(.cv-day) {
+    border: 0;
+    background: rgb(var(--v-theme-surface));
+    box-shadow: inset 1px 0 0 rgba(var(--v-theme-on-surface), .07),
+    inset 0 1px 0 rgba(var(--v-theme-on-surface), .07);
+}
+
+/* In a three-week view every day but one is "outsideOfMonth" — the tint belongs to the
+   month view, where it means what it says. */
+.theme-default.plan--month :deep(.cv-day.outsideOfMonth) {
+    background: color-mix(in srgb, rgb(var(--v-theme-on-surface)) 4%, rgb(var(--v-theme-surface)));
+}
+
+/* past days stay as quiet as future ones: a greyed half of the week reads as broken */
+.theme-default :deep(.cv-day.past) {
+    background: rgb(var(--v-theme-surface));
+}
+
+.theme-default :deep(.cv-day:hover) {
+    background: color-mix(in srgb, rgb(var(--v-theme-primary)) 4%, rgb(var(--v-theme-surface)));
+}
+
+.theme-default :deep(.cv-day.today) {
+    background: color-mix(in srgb, rgb(var(--v-theme-primary)) 7%, rgb(var(--v-theme-surface)));
+}
+
+.theme-default :deep(.cv-day[aria-selected="true"]) {
+    background: color-mix(in srgb, rgb(var(--v-theme-primary)) 12%, rgb(var(--v-theme-surface)));
+}
+
+.theme-default :deep(.cv-day-number) {
+    padding: .4rem .5rem .1rem;
+    font-size: .74rem;
+    font-weight: 600;
+    color: rgba(var(--v-theme-on-surface), .55);
+}
+
+.theme-default :deep(.cv-day.today .cv-day-number) {
+    color: rgb(var(--v-theme-primary));
+    font-weight: 700;
+}
+
+/* "1. Dezember" on the first of a month: a label, not a highlighter */
+.theme-default :deep(.cv-fom-name) {
+    margin-left: .35rem;
+    font-size: .6rem;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: rgba(var(--v-theme-on-surface), .35);
+}
+
+/* week numbers */
+
+.theme-default :deep(.cv-weeknumber) {
+    width: 1.9rem;
+    border: 0;
+    background: transparent;
+    color: rgba(var(--v-theme-on-surface), .3);
+    font-size: .62rem;
+    font-weight: 600;
+}
+
+.theme-default :deep(.cv-weeknumber span) {
     margin: 0;
     position: absolute;
     top: 50%;
@@ -259,101 +286,42 @@ having to override as much.
     transform: translate(-50%, -50%);
 }
 
-.theme-default .cv-day.past {
-    background-color: #fafafa;
+/* the entry is laid out by MealPlanCalendarItem; the skin lives here because a rule
+   for `.cv-item` with the scope attribute always outranks the child's own */
+.theme-default :deep(.cv-item) {
+    padding: 0;
+    border: 0;
+    background-color: transparent;
+    white-space: normal;
 }
 
-.theme-default .cv-day.outsideOfMonth {
-    background-color: #f7f7f7;
+.theme-default :deep(.cv-meal) {
+    border-radius: 8px;
+    background-color: color-mix(in srgb, var(--meal-ink, rgb(var(--v-theme-primary))) 10%, rgb(var(--v-theme-surface)));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--meal-ink, rgb(var(--v-theme-primary))) 24%, transparent);
+    transition: box-shadow .15s ease;
 }
 
-.theme-default .cv-day.today {
-    background-color: #ffe;
+.theme-default :deep(.cv-meal:hover) {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--meal-ink, rgb(var(--v-theme-primary))) 48%, transparent),
+    0 6px 14px -10px rgba(60, 40, 25, .6);
 }
 
-.theme-default .cv-day[aria-selected] {
-    background-color: #ffc;
+.theme-default :deep(.cv-item.isHovered.hasUrl) {
+    text-decoration: none;
 }
 
-/* Events */
+/* drag and drop */
 
-.theme-default .cv-item {
-    border-color: #e0e0f0;
-    border-radius: 0.5em;
-    background-color: #fff;
-    text-overflow: ellipsis;
-}
-
-.theme-default .cv-item.purple {
-    background-color: #f0e0ff;
-    border-color: #e7d7f7;
-}
-
-.theme-default .cv-item.orange {
-    background-color: #ffe7d0;
-    border-color: #f7e0c7;
-}
-
-.theme-default .cv-item.continued::before,
-.theme-default .cv-item.toBeContinued::after {
-    /*
-    removed because it breaks a line and would increase item size https://github.com/TandoorRecipes/recipes/issues/2678
-    content: " \21e2 ";
-    color: #999;
-     */
-    content: "";
-}
-
-.theme-default .cv-item.toBeContinued {
-    border-right-style: none;
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
-}
-
-.theme-default .cv-item.isHovered.hasUrl {
-    text-decoration: underline;
-}
-
-.theme-default .cv-item.continued {
-    border-left-style: none;
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
-}
-
-.cv-item.span3,
-.cv-item.span4,
-.cv-item.span5,
-.cv-item.span6,
-.cv-item.span7 {
-    text-align: center;
-}
-
-/* Event Times */
-
-.theme-default .cv-item .startTime,
-.theme-default .cv-item .endTime {
-    font-weight: bold;
-    color: #666;
-}
-
-/* Drag and drop */
-
-.theme-default .cv-day.draghover {
-    box-shadow: inset 0 0 0.2em 0.2em yellow;
+.theme-default :deep(.cv-day.draghover) {
+    box-shadow: inset 0 0 0 2px rgba(var(--v-theme-primary), .55);
 }
 
 .ghost {
-    opacity: 0.5;
-    background: #c8ebfb;
+    opacity: .45;
 }
 
-@media (max-width: 767.9px) {
-    .periodLabel {
-        font-size: 18px !important;
-    }
-}
-
-.b-calendar-grid-help {
-    padding: 0.25rem;
+.isHovered {
+    z-index: 2;
 }
 </style>
