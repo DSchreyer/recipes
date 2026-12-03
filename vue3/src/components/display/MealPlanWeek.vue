@@ -329,7 +329,8 @@ function dropOn(date: Date, slot: Slot) {
     display: flex;
     flex-direction: column;
     gap: 3px;
-    min-height: 3.1rem;
+    /* one card is 56 px plus its padding: the row height that holds one, in every week */
+    min-height: 4.1rem;
     padding: 4px;
     border-left: 1px solid rgba(var(--v-theme-on-surface), .05);
     cursor: pointer;
