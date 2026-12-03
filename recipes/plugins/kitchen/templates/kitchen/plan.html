@@ -1,0 +1,199 @@
+{% extends "kitchen/_base.html" %}
+{% load i18n static %}
+
+{% block title %}Planen{% endblock %}
+
+{% block content %}
+    <style>
+        /* The plan page borrows the picker's card language; only the day spine
+           is its own, because that is the one thing a week view never had. */
+        .plan-days {
+            padding: .75rem 0 1rem;
+            border-bottom: 1px solid var(--bs-border-color, #e5e1d8);
+            margin-bottom: 1rem;
+        }
+        .plan-days__label {
+            font-size: .8rem;
+            text-transform: uppercase;
+            letter-spacing: .04em;
+            color: var(--bs-secondary-color, #6c757d);
+            margin-bottom: .35rem;
+        }
+        .plan-presets, .plan-ticks {
+            display: flex;
+            flex-wrap: wrap;
+            gap: .35rem;
+            margin-bottom: .5rem;
+        }
+        .plan-tick {
+            display: inline-flex;
+            align-items: center;
+            gap: .35rem;
+            padding: .25rem .55rem;
+            border: 1px solid var(--bs-border-color, #ddd6c8);
+            border-radius: 999px;
+            font-size: .85rem;
+            cursor: pointer;
+            background: transparent;
+        }
+        .plan-tick.is-on {
+            border-color: #b8791a;
+            background: rgba(184, 121, 26, .10);
+        }
+        .plan-tick input { margin: 0; }
+        .plan-day {
+            margin: 0 0 1.25rem;
+        }
+        .plan-day__head {
+            display: flex;
+            align-items: baseline;
+            gap: .6rem;
+            flex-wrap: wrap;
+            margin-bottom: .5rem;
+        }
+        .plan-day__head h2 {
+            font-size: 1.05rem;
+            margin: 0;
+        }
+        .plan-day__done {
+            font-size: .82rem;
+            padding: .1rem .5rem;
+            border-radius: 999px;
+            background: rgba(46, 125, 50, .12);
+            color: #2e6b32;
+        }
+        .plan-day__tools { margin-left: auto; display: flex; gap: .4rem; }
+        .plan-axes {
+            display: flex;
+            flex-wrap: wrap;
+            gap: .25rem;
+            margin: .3rem 0 .5rem;
+            font-size: .78rem;
+            color: var(--bs-secondary-color, #6c757d);
+        }
+        .plan-axes span {
+            background: rgba(0, 0, 0, .04);
+            border-radius: 999px;
+            padding: .05rem .45rem;
+        }
+        .plan-empty {
+            font-size: .9rem;
+            color: var(--bs-secondary-color, #6c757d);
+        }
+    </style>
+
+    <div class="container-fluid">
+        <div class="page-head">
+            <div>
+                <h1 class="h3 mb-1">Planen</h1>
+                <p class="page-head__sub mb-0">Tage wählen, drei Vorschläge pro Tag, einen antippen — der Rest fällt daraus.</p>
+            </div>
+            <div class="page-head__tools">
+                <a class="tool" href="{% url 'kitchen:picker' %}">Was koche ich?</a>
+            </div>
+        </div>
+
+        {% if messages %}
+            <div class="mb-2">
+                {% for message in messages %}
+                    <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags|default:'info' }}{% endif %} py-2 mb-2">{{ message }}</div>
+                {% endfor %}
+            </div>
+        {% endif %}
+
+        <form method="get" action="" class="plan-days" id="dayform">
+            <div class="plan-days__label">Wie viele Tage — und welche?</div>
+            <div class="plan-presets">
+                {% for preset in presets %}
+                    <a class="plan-tick" href="?days={{ preset.csv }}">{{ preset.label }}</a>
+                {% endfor %}
+                <button class="plan-tick" type="submit">Auswahl übernehmen</button>
+            </div>
+            <div class="plan-ticks">
+                {% for tick in picker %}
+                    <label class="plan-tick{% if tick.on %} is-on{% endif %}">
+                        <input type="checkbox" name="days" value="{{ tick.iso }}"{% if tick.on %} checked{% endif %}>
+                        {{ tick.label }}
+                    </label>
+                {% endfor %}
+            </div>
+        </form>
+
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+            <form method="post" action="" class="d-inline">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="suggest">
+                <input type="hidden" name="days" value="{{ days_csv }}">
+                <button class="btn btn-sm btn-outline-secondary" type="submit">
+                    {% if planned_count %}Neu vorschlagen{% else %}Vorschläge holen{% endif %}
+                </button>
+            </form>
+            <form method="post" action="" class="d-inline">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="shopping">
+                <input type="hidden" name="days" value="{{ days_csv }}">
+                <button class="btn btn-sm btn-outline-secondary" type="submit">Einkaufsliste für diese Tage</button>
+            </form>
+            <span class="plan-empty">{{ count }} Tag{{ count|pluralize:"e" }} · {{ planned_count }} schon eingeplant</span>
+        </div>
+
+        {% for day in days %}
+            <section class="plan-day">
+                <div class="plan-day__head">
+                    <h2>{{ day.label }}</h2>
+                    {% if day.planned %}
+                        <span class="plan-day__done">eingeplant: {{ day.planned.title }}</span>
+                    {% endif %}
+                    {% if day.dishes %}
+                        <form method="post" action="" class="plan-day__tools">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="reroll">
+                            <input type="hidden" name="day" value="{{ day.iso }}">
+                            <input type="hidden" name="days" value="{{ day.days_csv }}">
+                            <button class="tool" type="submit">neu würfeln</button>
+                        </form>
+                    {% endif %}
+                </div>
+
+                {% if day.dishes %}
+                    <div class="row">
+                        {% for dish in day.dishes %}
+                            <div class="col-12 col-md-6 col-xl-4 mb-3">
+                                <div class="card h-100">
+                                    <a href="/recipe/{{ dish.recipe_id }}">
+                                        {% if dish.image_url %}
+                                            <img src="{{ dish.image_url }}" class="card-img-top" alt=""
+                                                 style="object-fit: cover; height: 130px;">
+                                        {% else %}
+                                            <div class="card-img-top card-placeholder d-flex align-items-center justify-content-center"
+                                                 style="height: 130px;">
+                                                <span class="card-placeholder__letter">{{ dish.name|slice:":1" }}</span>
+                                            </div>
+                                        {% endif %}
+                                    </a>
+                                    <div class="card-body p-3 d-flex flex-column">
+                                        <a href="/recipe/{{ dish.recipe_id }}" class="card-title text-decoration-none text-reset">{{ dish.name }}</a>
+                                        <div class="plan-axes">
+                                            {% for axis in dish.axes %}<span>{{ axis }}</span>{% endfor %}
+                                            {% if dish.minutes %}<span>{{ dish.minutes }}</span>{% endif %}
+                                        </div>
+                                        <form method="post" action="" class="mt-auto">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="action" value="lock">
+                                            <input type="hidden" name="day" value="{{ day.iso }}">
+                                            <input type="hidden" name="recipe" value="{{ dish.recipe_id }}">
+                                            <input type="hidden" name="days" value="{{ day.days_csv }}">
+                                            <button class="btn btn-sm btn-outline-secondary w-100" type="submit">einplanen</button>
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <p class="plan-empty">Noch keine Vorschläge für diesen Tag — „Vorschläge holen“ oben.</p>
+                {% endif %}
+            </section>
+        {% endfor %}
+    </div>
+{% endblock %}

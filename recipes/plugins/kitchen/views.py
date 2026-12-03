@@ -11,7 +11,7 @@ lands in the wrong app or the wrong space is a silent lie
 from __future__ import annotations
 
 import secrets
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlencode
 
@@ -26,9 +26,9 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.generic import TemplateView
 
-from cookbook.models import CookLog, Recipe
+from cookbook.models import CookLog, MealPlan, Recipe
 
-from . import match
+from . import match, plan
 
 PARAMS = (
     "region", "land", "sub", "klasse", "protein", "carb", "effort",
@@ -817,3 +817,185 @@ __all__ = [
     "CookedEntryView", "CookedView", "PickerView", "build", "chip_href", "current",
     "drop_narrowest", "href",
 ]
+
+
+# --- Planen ------------------------------------------------------------------
+# The page answers "which evenings, and with what". The unit is a set of dates the
+# cook ticked -- four days, or Saturday plus Wednesday -- not a calendar week, and
+# not one fixed planning day: the same page serves a Saturday-night plan and a
+# Wednesday re-plan. Nothing here decides taste on its own; `plan.py` ranks and the
+# model is only asked to order a shortlist it already trusts.
+
+PLAN_DEFAULT_DAYS = 4
+
+
+def _active_space(user):
+    """The space the user is working in — the row the whole page is scoped to."""
+    membership = (user.userspace_set.select_related("space")
+                  .filter(active=True).first())
+    return membership.space if membership else None
+
+
+def _dish_rows(recipe_ids, space=None) -> list[dict]:
+    """Facts for ids that are already chosen. No ranking, no recency filter."""
+    if not recipe_ids:
+        return []
+    rows = []
+    queryset = Recipe.objects.filter(pk__in=recipe_ids)
+    if space is not None:
+        queryset = queryset.filter(space=space)
+    for recipe in queryset.prefetch_related("keywords"):
+        names = {k.name for k in recipe.keywords.all()}
+        rows.append({
+            "recipe_id": recipe.pk,
+            "name": recipe.name,
+            "image_url": recipe.image.url if recipe.image else "",
+            "minutes": f"{recipe.working_time} Min" if recipe.working_time else "",
+            "axes": plan._axes(names),
+        })
+    order = {rid: index for index, rid in enumerate(recipe_ids)}
+    rows.sort(key=lambda row: order.get(row["recipe_id"], 999))
+    return rows
+
+
+def _presets(today: date | None = None) -> list[dict]:
+    """The shapes the household actually plans: a few days, or the weekend."""
+    today = today or timezone.localdate()
+    def csv(days):
+        return ",".join(day.isoformat() for day in days)
+    saturday = today + timedelta(days=(5 - today.weekday()) % 7 or 7)
+    return [
+        {"label": "4 Tage", "csv": csv(plan.next_days(4, today))},
+        {"label": "5 Tage", "csv": csv(plan.next_days(5, today))},
+        {"label": "7 Tage", "csv": csv(plan.next_days(7, today))},
+        {"label": "Sa + So", "csv": csv([saturday, saturday + timedelta(days=1)])},
+    ]
+
+
+def plan_page(request) -> dict:
+    raw = ",".join(request.GET.getlist("days")) or request.GET.get("days", "")
+    days = plan.parse_days(raw) or plan.next_days(PLAN_DEFAULT_DAYS)
+    space = _active_space(request.user)
+    standing = plan.planned(space, days) if space else {}
+    csv = ",".join(day.isoformat() for day in days)
+    rows = []
+    for day in days:
+        offers = plan.cached_offers(request.user.pk, day) or []
+        rows.append({
+            "iso": day.isoformat(),
+            "label": plan.day_label(day),
+            "planned": standing.get(day.isoformat()),
+            "dishes": _dish_rows(offers, space),
+            "days_csv": csv,
+        })
+    return {
+        "days": rows,
+        "days_csv": csv,
+        "count": len(days),
+        "planned_count": len(standing),
+        "picker": [{"iso": day.isoformat(), "label": plan.day_label(day),
+                    "on": day in days} for day in plan.horizon()],
+        "presets": _presets(),
+    }
+
+
+def _noon(day: date, meal_type) -> datetime:
+    """Tandoor stores a plan entry at the meal type's time, else at noon."""
+    clock = meal_type.time if meal_type and meal_type.time else time(12, 0)
+    return timezone.make_aware(datetime.combine(day, clock))
+
+
+class PlanView(TemplateView):
+    template_name = "kitchen/plan.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(plan_page(self.request))
+        return context
+
+    def post(self, request, *args, **kwargs):
+        action = request.POST.get("action", "")
+        days = plan.parse_days(request.POST.get("days", ""))
+        space = _active_space(request.user)
+
+        if action == "suggest":
+            days = days or plan.next_days(PLAN_DEFAULT_DAYS)
+            if space is None or not days:
+                messages.error(request, "Kein Space — es wurde nichts vorgeschlagen.")
+                return redirect("kitchen:plan")
+            standing = plan.planned(space, days)
+            exclude = {v["recipe_id"] for v in standing.values() if v.get("recipe_id")}
+            picks = plan.offers(days, space, plan.new_seed(), exclude)
+            stored = 0
+            for day in days:
+                ids = [dish.recipe_id for dish in picks.get(day.isoformat(), [])]
+                if ids:
+                    plan.store_offers(request.user.pk, day, ids)
+                    stored += 1
+            if stored:
+                messages.success(request, f"Drei Vorschläge pro Tag, {stored} Tag(e) lang.")
+            else:
+                messages.error(request, "Keine Vorschläge — die Bibliothek gibt für diese Tage nichts her.")
+            return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
+
+        if action == "reroll":
+            day_list = plan.parse_days(request.POST.get("day", ""))
+            if not day_list or space is None:
+                return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
+            day = day_list[0]
+            others = set()
+            for other in days:
+                if other != day:
+                    others.update(plan.cached_offers(request.user.pk, other) or [])
+            standing = plan.planned(space, [day])
+            others.update(v["recipe_id"] for v in standing.values() if v.get("recipe_id"))
+            picks = plan.offers([day], space, plan.new_seed(), others)
+            ids = [dish.recipe_id for dish in picks.get(day.isoformat(), [])]
+            if ids:
+                plan.store_offers(request.user.pk, day, ids)
+            return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
+
+        if action == "lock":
+            day_list = plan.parse_days(request.POST.get("day", ""))
+            raw = request.POST.get("recipe", "")
+            if not day_list or not raw.isdigit():
+                return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
+            day = day_list[0]
+            queryset = Recipe.objects.filter(pk=raw)
+            if space is not None:
+                queryset = queryset.filter(space=space)
+            recipe = queryset.first()
+            if recipe is None:
+                return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
+            meal_type = plan.evening(recipe.space)
+            if meal_type is None:
+                messages.error(request, "Keine Mahlzeit „Abendessen“ angelegt.")
+                return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
+            when = _noon(day, meal_type)
+            exists = MealPlan.objects.filter(space=recipe.space, meal_type=meal_type,
+                                             from_date__date=day).exists()
+            if exists:
+                messages.info(request, f"„{plan.day_label(day)}“ hat schon einen Eintrag.")
+            else:
+                MealPlan.objects.create(
+                    recipe=recipe, servings=2, created_by=request.user,
+                    meal_type=meal_type, from_date=when, to_date=when,
+                    space=recipe.space,
+                )
+                messages.success(request, f"„{recipe.name}“ steht am {plan.day_label(day)}.")
+            return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
+
+        if action == "shopping":
+            if space is None or not days:
+                return redirect("kitchen:plan")
+            entries = (MealPlan.objects.filter(space=space, from_date__date__in=days)
+                       .exclude(recipe__isnull=True)
+                       .select_related("recipe"))
+            added = plan.push_shopping(space, request.user, entries)
+            if added:
+                messages.success(request, f"Einkaufsliste: {added} Gericht(e) übernommen.")
+            else:
+                messages.info(request, "Nichts zu übernehmen — alles steht schon auf der Liste.")
+            return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
+
+        return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
