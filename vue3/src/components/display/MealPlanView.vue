@@ -4,7 +4,22 @@
             <v-card class="h-100" :loading="useMealPlanStore().loading">
                 <!-- TODO add hint about CTRL key while drag/drop -->
                 <!-- TODO multi selection? date range selection ? -->
+                <template v-if="isWeek">
+                    <meal-plan-calendar-header :first-date="visibleFirst" :last-date="visibleLast"
+                                               :date="calendarDate"
+                                               @input="(d: Date) => calendarDate = d"></meal-plan-calendar-header>
+                    <meal-plan-week :plans="useMealPlanStore().planList"
+                                    :meal-types="mealTypes"
+                                    :anchor="calendarDate"
+                                    :weeks="useUserPreferenceStore().deviceSettings.mealplan_displayPeriodCount"
+                                    :start-day-of-week="useUserPreferenceStore().deviceSettings.mealplan_startingDayOfWeek"
+                                    @create="openNewPlan"
+                                    @move="movePlan"
+                                    @delete="(p: MealPlan) => useMealPlanStore().plans.delete(p.id)"></meal-plan-week>
+                </template>
+
                 <calendar-view
+                    v-else
                     :class="{'plan--month': useUserPreferenceStore().deviceSettings.mealplan_displayPeriod == 'month'}"
                     :locale="locale"
                     :show-date="calendarDate"
@@ -21,7 +36,10 @@
                     @click-date="(date : Date, calendarItems: [], windowEvent: any) => { newPlanDialogDefaultItem.fromDate = date; newPlanDialogDefaultItem.toDate = date; newPlanDialog = true }">
                     <template #header="{ headerProps }">
                         <!--                        <calendar-view-header :header-props="headerProps" @input="(d:Date) => calendarDate = d"></calendar-view-header>-->
-                        <meal-plan-calendar-header :header-props="headerProps" @input="(d:Date) => calendarDate = d"></meal-plan-calendar-header>
+                        <meal-plan-calendar-header :first-date="headerProps.displayFirstDate"
+                                                   :last-date="headerProps.displayLastDate"
+                                                   :date="calendarDate"
+                                                   @input="(d:Date) => calendarDate = d"></meal-plan-calendar-header>
                     </template>
                     <template #item="{ value, weekStartDate, top }">
                         <meal-plan-calendar-item
@@ -59,6 +77,8 @@ import ModelEditDialog from "@/components/dialogs/ModelEditDialog.vue";
 import {MealPlan} from "@/openapi";
 import {useUserPreferenceStore} from "@/stores/UserPreferenceStore";
 import MealPlanCalendarHeader from "@/components/display/MealPlanCalendarHeader.vue";
+import MealPlanWeek from "@/components/display/MealPlanWeek.vue";
+import {ApiApi, MealType} from "@/openapi";
 import {useI18n} from "vue-i18n";
 
 const {lgAndUp} = useDisplay()
@@ -70,6 +90,33 @@ const currentlyDraggedMealplan = ref({} as IMealPlanNormalizedCalendarItem)
 
 const newPlanDialog = ref(false)
 const newPlanDialogDefaultItem = ref({} as MealPlan)
+
+/** the space's meal types, in their configured order: the planner's rows */
+const mealTypes = ref<MealType[]>([])
+
+const isWeek = computed(() => useUserPreferenceStore().deviceSettings.mealplan_displayPeriod == 'week')
+
+/**
+ * The first and last day the planner shows. The header is told this range instead of
+ * owning a date of its own, which is what used to let the anchor drift away from the
+ * loaded window.
+ */
+function weekStartOf(date: Date): DateTime {
+    const configured = useUserPreferenceStore().deviceSettings.mealplan_startingDayOfWeek
+    const startDow = configured === 0 ? 7 : configured
+    const anchor = DateTime.fromJSDate(date).startOf('day')
+    return anchor.minus({days: (anchor.weekday - startDow + 7) % 7})
+}
+
+const visibleFirst = computed(() => {
+    const first = weekStartOf(calendarDate.value)
+    return first.toJSDate()
+})
+
+const visibleLast = computed(() => {
+    const weeks = Math.max(useUserPreferenceStore().deviceSettings.mealplan_displayPeriodCount, 1)
+    return weekStartOf(calendarDate.value).plus({weeks: weeks, days: -1}).toJSDate()
+})
 
 /**
  * computed property that converts array of MealPlan object to
@@ -108,13 +155,16 @@ watch(calendarDate, () => {
 
 onMounted(() => {
     refreshVisiblePeriod(true)
+    new ApiApi().apiMealTypeList({pageSize: 100})
+        .then(response => mealTypes.value = response.results ?? [])
+        .catch(() => mealTypes.value = [])
 })
 
 /**
  * refresh data for the currently visible period
  * @param startDateUnknown when the calendar initially loads the date is set to today but the visible period might be larger. If set loads the period day count for the past as well
  */
-function refreshVisiblePeriod(startDateUnknown: boolean) {
+function refreshVisiblePeriod(_startDateUnknown: boolean) {
     let daysInPeriod = 7
     if (useUserPreferenceStore().deviceSettings.mealplan_displayPeriod == 'month') {
         daysInPeriod = 31
@@ -124,12 +174,45 @@ function refreshVisiblePeriod(startDateUnknown: boolean) {
 
     let days = useUserPreferenceStore().deviceSettings.mealplan_displayPeriodCount * daysInPeriod
 
-    // load backwards to as on initial
-    if (startDateUnknown) {
-        useMealPlanStore().refreshFromAPI(DateTime.fromJSDate(calendarDate.value).minus({days: days}).toJSDate(), DateTime.fromJSDate(calendarDate.value).plus({days: days}).toJSDate())
-    } else {
-        useMealPlanStore().refreshFromAPI(calendarDate.value, DateTime.fromJSDate(calendarDate.value).plus({days: days}).toJSDate())
+    // always load the period before the anchor as well: a week or month view starts
+    // before the anchor date, and loading only forwards left those days empty
+    useMealPlanStore().refreshFromAPI(
+        DateTime.fromJSDate(calendarDate.value).minus({days: days}).toJSDate(),
+        DateTime.fromJSDate(calendarDate.value).plus({days: days}).toJSDate()
+    )
+}
+
+/** open the editor for a slot of the planner, already dated and typed */
+function openNewPlan(from: Date, mealType: MealType) {
+    newPlanDialogDefaultItem.value = {
+        fromDate: from,
+        toDate: from,
+        mealType: mealType,
+        servings: 0,
+    } as MealPlan
+    newPlanDialog.value = true
+}
+
+/**
+ * Move a plan to another day and meal type. The length of a multi-day plan is kept, so a
+ * three-day marinade dropped on Friday still ends on Sunday.
+ */
+function movePlan(plan: MealPlan, from: Date, mealType: MealType) {
+    const start = DateTime.fromJSDate(plan.fromDate).startOf('day')
+    const end = DateTime.fromJSDate(plan.toDate ?? plan.fromDate).startOf('day')
+    const length = Math.max(Math.round(end.diff(start, 'days').days), 0)
+
+    const newFrom = DateTime.fromJSDate(from)
+    const newTo = newFrom.plus({days: length})
+
+    if (plan.mealType?.id === mealType.id && DateTime.fromJSDate(plan.fromDate).equals(newFrom)) {
+        return
     }
+
+    plan.fromDate = newFrom.toJSDate()
+    plan.toDate = newTo.toJSDate()
+    plan.mealType = mealType
+    useMealPlanStore().updateObject(plan)
 }
 
 /**
