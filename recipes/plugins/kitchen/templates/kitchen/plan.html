@@ -101,37 +101,31 @@
             </div>
         {% endif %}
 
-        <form method="get" action="" class="plan-days" id="dayform">
+        <div class="plan-days" id="dayform">
             <div class="plan-days__label">Wie viele Tage — und welche?</div>
             <div class="plan-presets">
                 {% for preset in presets %}
-                    <a class="plan-tick" href="?days={{ preset.csv }}">{{ preset.label }}</a>
+                    <a class="plan-tick" href="{{ preset.href }}">{{ preset.label }}</a>
                 {% endfor %}
-                <button class="plan-tick" type="submit">Auswahl übernehmen</button>
             </div>
             <div class="plan-ticks">
                 {% for tick in picker %}
-                    <label class="plan-tick{% if tick.on %} is-on{% endif %}">
-                        <input type="checkbox" name="days" value="{{ tick.iso }}"{% if tick.on %} checked{% endif %}>
-                        {{ tick.label }}
-                    </label>
+                    <a class="plan-tick{% if tick.on %} is-on{% endif %}" href="{{ tick.href }}">
+                        {% if tick.on %}✓{% else %}+{% endif %} {{ tick.label }}
+                    </a>
                 {% endfor %}
             </div>
-        </form>
+        </div>
 
         <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-            <form method="post" action="" class="d-inline">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="suggest">
-                <input type="hidden" name="days" value="{{ days_csv }}">
-                <button class="btn btn-sm btn-outline-secondary" type="submit">
-                    {% if planned_count %}Neu vorschlagen{% else %}Vorschläge holen{% endif %}
-                </button>
-            </form>
+            <a class="btn btn-sm btn-outline-secondary" href="{{ suggest_href }}">
+                {% if has_offers %}Neu vorschlagen{% else %}Vorschläge holen{% endif %}
+            </a>
             <form method="post" action="" class="d-inline">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="shopping">
                 <input type="hidden" name="days" value="{{ days_csv }}">
+                {% if seed %}<input type="hidden" name="seed" value="{{ seed }}">{% endif %}{% if overrides %}<input type="hidden" name="re" value="{{ overrides }}">{% endif %}
                 <button class="btn btn-sm btn-outline-secondary" type="submit">Einkaufsliste für diese Tage</button>
             </form>
             <span class="plan-empty">{{ count }} Tag{{ count|pluralize:"e" }} · {{ planned_count }} schon eingeplant</span>
@@ -145,13 +139,9 @@
                         <span class="plan-day__done">eingeplant: {{ day.planned.title }}</span>
                     {% endif %}
                     {% if day.dishes %}
-                        <form method="post" action="" class="plan-day__tools">
-                            {% csrf_token %}
-                            <input type="hidden" name="action" value="reroll">
-                            <input type="hidden" name="day" value="{{ day.iso }}">
-                            <input type="hidden" name="days" value="{{ day.days_csv }}">
-                            <button class="tool" type="submit">neu würfeln</button>
-                        </form>
+                        <div class="plan-day__tools">
+                            <a class="tool" href="{{ day.reroll }}">neu würfeln</a>
+                        </div>
                     {% endif %}
                 </div>
 
@@ -183,6 +173,7 @@
                                             <input type="hidden" name="day" value="{{ day.iso }}">
                                             <input type="hidden" name="recipe" value="{{ dish.recipe_id }}">
                                             <input type="hidden" name="days" value="{{ day.days_csv }}">
+                                            {% if seed %}<input type="hidden" name="seed" value="{{ seed }}">{% endif %}{% if overrides %}<input type="hidden" name="re" value="{{ overrides }}">{% endif %}
                                             <button class="btn btn-sm btn-outline-secondary w-100" type="submit">einplanen</button>
                                         </form>
                                     </div>

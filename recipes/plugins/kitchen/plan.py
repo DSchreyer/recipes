@@ -28,7 +28,6 @@ import secrets
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from django.core.cache import cache
 from django.db.models import Avg, Count, Max
 from django.utils import timezone
 
@@ -53,6 +52,18 @@ MEAL_TYPE_NAME = "Abendessen"
 WEEKDAYS = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
 
 AXIS_PREFIXES = ("Beilage::", "Hauptzutat::", "Herkunft::", "Aufwand::", "Saison::")
+
+# What may be a dinner. The library also holds 62 `Rezepttyp::Grundlagen` pages
+# (reference tables, techniques, components), four `Beilagen` and four
+# `Vorspeisen` — measured 2026-12-03. Ranking those as evenings offered a
+# Zimtschnecke and a plain "Kartoffeln" next to a Bœuf Bourguignon, so the pool is
+# restricted to types that can carry a meal. A recipe filed nowhere is left out
+# too: it is already invisible in every book.
+DINNER_TYPES = frozenset({
+    "Hauptgerichte", "Nudelgerichte", "Pfannengerichte", "Eintopf", "Suppen",
+    "Curry", "Auflauf & Ofengericht", "One-Pot-Gerichte", "Salate",
+    "Burger, Sandwiches & Wraps",
+})
 
 
 # --- dates -------------------------------------------------------------------
@@ -165,6 +176,9 @@ def pool(days: list[date], space) -> list[Dish]:
     dishes: list[Dish] = []
     for recipe in recipes:
         names = {k.name for k in recipe.keywords.all()}
+        types = {n.split("::")[-1] for n in names if n.startswith("Rezepttyp::")}
+        if not types & DINNER_TYPES or "Grundlagen" in types:
+            continue
         seasons = tuple(n.split("::")[-1] for n in names if n.startswith("Saison::"))
         rating, count = ratings.get(recipe.pk, (None, 0))
         dishes.append(Dish(
@@ -225,7 +239,23 @@ def shortlists(dishes: list[Dish], days: list[date], seed: str,
 
 # --- assembling the offers ----------------------------------------------------
 
-def offers(days: list[date], space, seed: str,
+def seeds_for(days: list[date], base: str, overrides: str = "") -> dict[str, str]:
+    """One seed per day: a single base, with `2026-12-05:abcd` overrides.
+
+    The whole page state lives in the query string — the same rule the picker
+    follows — so a day can be re-rolled without a session, a cache or a POST,
+    and a bookmark keeps showing what it showed.
+    """
+    per_day = {}
+    for pair in (overrides or "").split(","):
+        if ":" in pair:
+            day, seed = pair.split(":", 1)
+            if day and seed:
+                per_day[day] = seed
+    return {day.isoformat(): per_day.get(day.isoformat(), base) for day in days}
+
+
+def offers(days: list[date], space, seeds: dict[str, str],
            exclude: set[int] | None = None) -> dict[str, list[Dish]]:
     """Three dishes per day, from the ranking above.
 
@@ -237,26 +267,19 @@ def offers(days: list[date], space, seed: str,
     """
     dishes = pool(days, space)
     by_id = {d.recipe_id: d for d in dishes}
-    sl = shortlists(dishes, days, seed, taken=set(exclude or ()))
-    return {key: [by_id[d.recipe_id] for d in value[:OPTIONS_PER_DAY] if d.recipe_id in by_id]
-            for key, value in sl.items()}
-
-
-# --- cache, one day per key ---------------------------------------------------
-
-def cache_key(user_id: int, day: date) -> str:
-    return f"kitchen:plan:{user_id}:{day.isoformat()}"
-
-
-def cached_offers(user_id: int, day: date) -> list[int] | None:
-    return cache.get(cache_key(user_id, day))
-
-
-def store_offers(user_id: int, day: date, ids: list[int]) -> None:
-    cache.set(cache_key(user_id, day), list(ids), CACHE_SECONDS)
+    taken = set(exclude or ())
+    out: dict[str, list[Dish]] = {}
+    for day in days:
+        key = day.isoformat()
+        ranked = shortlists(dishes, [day], seeds.get(key, "0"), taken=taken)[key]
+        picked = ranked[:OPTIONS_PER_DAY]
+        taken.update(d.recipe_id for d in picked)
+        out[key] = [d for d in picked if d.recipe_id in by_id]
+    return out
 
 
 def new_seed() -> str:
+    """A short seed for the URL: same seed, same offers."""
     return secrets.token_hex(4)
 
 

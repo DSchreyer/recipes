@@ -858,18 +858,39 @@ def _dish_rows(recipe_ids, space=None) -> list[dict]:
     return rows
 
 
-def _presets(today: date | None = None) -> list[dict]:
-    """The shapes the household actually plans: a few days, or the weekend."""
+def _presets(seed: str = "", overrides: str = "", today: date | None = None) -> list[dict]:
+    """The shapes the household actually plans: a few days, or the weekend.
+
+    A preset is a shortcut for ticking days, nothing else, so it keeps the seed
+    and the per-day rolls: switching from 4 to 7 days must not silently throw
+    away the three dishes already on screen for the days you had ticked.
+    """
     today = today or timezone.localdate()
-    def csv(days):
-        return ",".join(day.isoformat() for day in days)
+    def entry(label, days):
+        csv = ",".join(day.isoformat() for day in days)
+        return {"label": label, "csv": csv, "href": _plan_href(csv, seed, overrides)}
     saturday = today + timedelta(days=(5 - today.weekday()) % 7 or 7)
     return [
-        {"label": "4 Tage", "csv": csv(plan.next_days(4, today))},
-        {"label": "5 Tage", "csv": csv(plan.next_days(5, today))},
-        {"label": "7 Tage", "csv": csv(plan.next_days(7, today))},
-        {"label": "Sa + So", "csv": csv([saturday, saturday + timedelta(days=1)])},
+        entry("4 Tage", plan.next_days(4, today)),
+        entry("5 Tage", plan.next_days(5, today)),
+        entry("7 Tage", plan.next_days(7, today)),
+        entry("Sa + So", [saturday, saturday + timedelta(days=1)]),
     ]
+
+
+def _plan_url(days: list[date], seed: str = "", overrides: str = "") -> str:
+    """Where a POST lands: the same page it came from, same seed, same rolls."""
+    csv = ",".join(day.isoformat() for day in days)
+    return reverse("kitchen:plan") + _plan_href(csv, seed, overrides)
+
+
+def _plan_href(days_csv: str, seed: str = "", overrides: str = "") -> str:
+    params = {"days": days_csv}
+    if seed:
+        params["seed"] = seed
+    if overrides:
+        params["re"] = overrides
+    return "?" + urlencode(params)
 
 
 def plan_page(request) -> dict:
@@ -877,25 +898,42 @@ def plan_page(request) -> dict:
     days = plan.parse_days(raw) or plan.next_days(PLAN_DEFAULT_DAYS)
     space = _active_space(request.user)
     standing = plan.planned(space, days) if space else {}
+    seed = request.GET.get("seed", "").strip()
+    overrides = request.GET.get("re", "").strip()
     csv = ",".join(day.isoformat() for day in days)
+
+    picks: dict = {}
+    if seed and space is not None:
+        exclude = {v["recipe_id"] for v in standing.values() if v.get("recipe_id")}
+        picks = plan.offers(days, space, plan.seeds_for(days, seed, overrides), exclude)
+
     rows = []
     for day in days:
-        offers = plan.cached_offers(request.user.pk, day) or []
+        iso = day.isoformat()
+        picks_for_day = [dish.recipe_id for dish in picks.get(iso, [])]
+        reroll_over = f"{overrides},{iso}:{plan.new_seed()}" if overrides else f"{iso}:{plan.new_seed()}"
         rows.append({
-            "iso": day.isoformat(),
+            "iso": iso,
             "label": plan.day_label(day),
-            "planned": standing.get(day.isoformat()),
-            "dishes": _dish_rows(offers, space),
+            "planned": standing.get(iso),
+            "dishes": _dish_rows(picks_for_day, space),
+            "reroll": _plan_href(csv, seed, reroll_over),
             "days_csv": csv,
         })
+
     return {
         "days": rows,
         "days_csv": csv,
         "count": len(days),
+        "has_offers": bool(picks),
         "planned_count": len(standing),
-        "picker": [{"iso": day.isoformat(), "label": plan.day_label(day),
-                    "on": day in days} for day in plan.horizon()],
-        "presets": _presets(),
+        "suggest_href": _plan_href(csv, plan.new_seed()),
+        "picker": [{"iso": day.isoformat(), "label": plan.day_label(day), "on": day in days,
+                    "href": _plan_href(",".join(d.isoformat() for d in sorted(set(days) ^ {day})), seed, overrides)}
+                   for day in plan.horizon()],
+        "presets": _presets(seed, overrides),
+        "seed": seed,
+        "overrides": overrides,
     }
 
 
@@ -916,61 +954,29 @@ class PlanView(TemplateView):
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action", "")
         days = plan.parse_days(request.POST.get("days", ""))
+        # A tap on a card must leave the page exactly as it was: same seed, same
+        # per-day rolls. Without this every "einplanen" wiped the other days'
+        # three dishes and the page fell back to "Vorschläge holen".
+        seed = request.POST.get("seed", "").strip()
+        overrides = request.POST.get("re", "").strip()
         space = _active_space(request.user)
-
-        if action == "suggest":
-            days = days or plan.next_days(PLAN_DEFAULT_DAYS)
-            if space is None or not days:
-                messages.error(request, "Kein Space — es wurde nichts vorgeschlagen.")
-                return redirect("kitchen:plan")
-            standing = plan.planned(space, days)
-            exclude = {v["recipe_id"] for v in standing.values() if v.get("recipe_id")}
-            picks = plan.offers(days, space, plan.new_seed(), exclude)
-            stored = 0
-            for day in days:
-                ids = [dish.recipe_id for dish in picks.get(day.isoformat(), [])]
-                if ids:
-                    plan.store_offers(request.user.pk, day, ids)
-                    stored += 1
-            if stored:
-                messages.success(request, f"Drei Vorschläge pro Tag, {stored} Tag(e) lang.")
-            else:
-                messages.error(request, "Keine Vorschläge — die Bibliothek gibt für diese Tage nichts her.")
-            return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
-
-        if action == "reroll":
-            day_list = plan.parse_days(request.POST.get("day", ""))
-            if not day_list or space is None:
-                return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
-            day = day_list[0]
-            others = set()
-            for other in days:
-                if other != day:
-                    others.update(plan.cached_offers(request.user.pk, other) or [])
-            standing = plan.planned(space, [day])
-            others.update(v["recipe_id"] for v in standing.values() if v.get("recipe_id"))
-            picks = plan.offers([day], space, plan.new_seed(), others)
-            ids = [dish.recipe_id for dish in picks.get(day.isoformat(), [])]
-            if ids:
-                plan.store_offers(request.user.pk, day, ids)
-            return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
 
         if action == "lock":
             day_list = plan.parse_days(request.POST.get("day", ""))
             raw = request.POST.get("recipe", "")
             if not day_list or not raw.isdigit():
-                return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
+                return redirect(_plan_url(days, seed, overrides))
             day = day_list[0]
             queryset = Recipe.objects.filter(pk=raw)
             if space is not None:
                 queryset = queryset.filter(space=space)
             recipe = queryset.first()
             if recipe is None:
-                return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
+                return redirect(_plan_url(days, seed, overrides))
             meal_type = plan.evening(recipe.space)
             if meal_type is None:
                 messages.error(request, "Keine Mahlzeit „Abendessen“ angelegt.")
-                return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
+                return redirect(_plan_url(days, seed, overrides))
             when = _noon(day, meal_type)
             exists = MealPlan.objects.filter(space=recipe.space, meal_type=meal_type,
                                              from_date__date=day).exists()
@@ -983,7 +989,7 @@ class PlanView(TemplateView):
                     space=recipe.space,
                 )
                 messages.success(request, f"„{recipe.name}“ steht am {plan.day_label(day)}.")
-            return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
+            return redirect(_plan_url(days, seed, overrides))
 
         if action == "shopping":
             if space is None or not days:
@@ -996,6 +1002,6 @@ class PlanView(TemplateView):
                 messages.success(request, f"Einkaufsliste: {added} Gericht(e) übernommen.")
             else:
                 messages.info(request, "Nichts zu übernehmen — alles steht schon auf der Liste.")
-            return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
+            return redirect(_plan_url(days, seed, overrides))
 
-        return redirect(f"{reverse('kitchen:plan')}?days={','.join(d.isoformat() for d in days)}")
+        return redirect(_plan_url(days, seed, overrides))
