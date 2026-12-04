@@ -26,9 +26,9 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.generic import TemplateView
 
-from cookbook.models import CookLog, MealPlan, Recipe
+from cookbook.models import CookLog, Keyword, MealPlan, Recipe
 
-from . import match, plan
+from . import match, plan, wish
 
 PARAMS = (
     "region", "land", "sub", "klasse", "protein", "carb", "effort",
@@ -943,6 +943,25 @@ def _noon(day: date, meal_type) -> datetime:
     return timezone.make_aware(datetime.combine(day, clock))
 
 
+def _plan_meal(space, recipe, day: date, user) -> tuple[bool, str]:
+    """Put `recipe` on `day`. Returns (written, message).
+
+    A day that already carries an entry is left alone: seven cards on one day
+    would otherwise silently replace the dinner someone typed by hand.
+    """
+    meal_type = plan.evening(space)
+    if meal_type is None:
+        return False, "Keine Mahlzeit „Abendessen“ angelegt."
+    if MealPlan.objects.filter(space=space, meal_type=meal_type, from_date__date=day).exists():
+        return False, f"„{plan.day_label(day)}“ hat schon einen Eintrag."
+    when = _noon(day, meal_type)
+    MealPlan.objects.create(
+        recipe=recipe, servings=2, created_by=user,
+        meal_type=meal_type, from_date=when, to_date=when, space=space,
+    )
+    return True, f"„{recipe.name}“ steht am {plan.day_label(day)}."
+
+
 class PlanView(TemplateView):
     template_name = "kitchen/plan.html"
 
@@ -973,22 +992,31 @@ class PlanView(TemplateView):
             recipe = queryset.first()
             if recipe is None:
                 return redirect(_plan_url(days, seed, overrides))
-            meal_type = plan.evening(recipe.space)
-            if meal_type is None:
-                messages.error(request, "Keine Mahlzeit „Abendessen“ angelegt.")
+            written, notice = _plan_meal(recipe.space, recipe, day, request.user)
+            (messages.success if written else messages.info)(request, notice)
+            return redirect(_plan_url(days, seed, overrides))
+
+        if action == "wish":
+            # The one dish the ranking cannot answer: not in the library yet.
+            day_list = plan.parse_days(request.POST.get("day", ""))
+            wording = (request.POST.get("text") or "").strip()
+            if space is None or not day_list:
                 return redirect(_plan_url(days, seed, overrides))
-            when = _noon(day, meal_type)
-            exists = MealPlan.objects.filter(space=recipe.space, meal_type=meal_type,
-                                             from_date__date=day).exists()
-            if exists:
-                messages.info(request, f"„{plan.day_label(day)}“ hat schon einen Eintrag.")
-            else:
-                MealPlan.objects.create(
-                    recipe=recipe, servings=2, created_by=request.user,
-                    meal_type=meal_type, from_date=when, to_date=when,
-                    space=recipe.space,
-                )
-                messages.success(request, f"„{recipe.name}“ steht am {plan.day_label(day)}.")
+            day = day_list[0]
+            try:
+                payload, _warnings = wish.draft(space, request.user, wording)
+                recipe = wish.save(space, payload, request)
+            except wish.WishError as exc:
+                messages.error(request, str(exc))
+                return redirect(_plan_url(days, seed, overrides))
+            # A written dish has to be offerable next time too, so it gets the
+            # type the planner's pool reads.
+            dinner = Keyword.objects.filter(space=space, name="Hauptgerichte").first()
+            if dinner is not None and not recipe.keywords.filter(pk=dinner.pk).exists():
+                recipe.keywords.add(dinner)
+            written, notice = _plan_meal(space, recipe, day, request.user)
+            (messages.success if written else messages.info)(
+                request, f"„{recipe.name}“ neu in der Bibliothek. {notice}")
             return redirect(_plan_url(days, seed, overrides))
 
         if action == "shopping":

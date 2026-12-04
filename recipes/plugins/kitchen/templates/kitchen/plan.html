@@ -80,6 +80,26 @@
             font-size: .9rem;
             color: var(--bs-secondary-color, #6c757d);
         }
+        /* The one thing the ranking cannot answer: a dish the library lacks.
+           Closed by default — it is the exception, not the path. */
+        .plan-wish {
+            margin-top: .25rem;
+            font-size: .85rem;
+        }
+        .plan-wish summary {
+            color: var(--bs-secondary-color, #6c757d);
+            cursor: pointer;
+        }
+        .plan-wish__form {
+            display: flex;
+            flex-wrap: wrap;
+            gap: .4rem;
+            margin-top: .4rem;
+        }
+        .plan-wish__form input[type="text"] {
+            flex: 1 1 18rem;
+            max-width: 26rem;
+        }
     </style>
 
     <div class="container-fluid">
@@ -183,6 +203,25 @@
                     </div>
                 {% else %}
                     <p class="plan-empty">Noch keine Vorschläge für diesen Tag — „Vorschläge holen“ oben.</p>
+                {% endif %}
+
+                {% if not day.planned %}
+                    <details class="plan-wish">
+                        <summary>Fehlt eins? Dann schreib es hin</summary>
+                        <form method="post" action="" class="plan-wish__form">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="wish">
+                            <input type="hidden" name="day" value="{{ day.iso }}">
+                            <input type="hidden" name="days" value="{{ day.days_csv }}">
+                            {% if seed %}<input type="hidden" name="seed" value="{{ seed }}">{% endif %}
+                            {% if overrides %}<input type="hidden" name="re" value="{{ overrides }}">{% endif %}
+                            <input class="form-control form-control-sm" type="text" name="text"
+                                   maxlength="300" placeholder="z. B. Linsen-Dal mit Spinat, 30 Minuten">
+                            <button class="btn btn-sm btn-outline-secondary" type="submit">
+                                schreiben lassen · 15 s
+                            </button>
+                        </form>
+                    </details>
                 {% endif %}
             </section>
         {% endfor %}
