@@ -1003,6 +1003,24 @@ class PlanView(TemplateView):
             if space is None or not day_list:
                 return redirect(_plan_url(days, seed, overrides))
             day = day_list[0]
+            # A wish is not a licence to duplicate. "Chicken Tikka Masala" is
+            # already in the library; writing a second copy because the sentence
+            # box does not look first would fill it with near-twins nobody can
+            # tell apart at the stove. The clause before the first comma is the
+            # name candidate -- everything after it is a constraint.
+            guess = wording.split(",")[0].strip()
+            existing = (Recipe.objects.filter(space=space, name__icontains=guess)
+                        if len(guess) >= 4 else Recipe.objects.none())
+            if existing.count() == 1:
+                written, notice = _plan_meal(space, existing.first(), day, request.user)
+                (messages.success if written else messages.info)(
+                    request, f"„{existing.first().name}“ stand schon in der Bibliothek. {notice}")
+                return redirect(_plan_url(days, seed, overrides))
+            if existing.count() > 1:
+                names = ", ".join(existing.order_by("name").values_list("name", flat=True)[:4])
+                messages.info(request, f"Mehrere Gerichte passen zu „{guess}“: {names}. "
+                                       "Einen davon antippen oder genauer beschreiben.")
+                return redirect(_plan_url(days, seed, overrides))
             try:
                 payload, _warnings = wish.draft(space, request.user, wording)
                 recipe = wish.save(space, payload, request)
