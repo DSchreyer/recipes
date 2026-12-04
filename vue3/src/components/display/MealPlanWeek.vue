@@ -1,5 +1,10 @@
 <template>
-    <div class="plan-week" :class="{'plan-week--compact': compact}">
+    <div class="plan-week" :class="{'plan-week--compact': compact, 'plan-week--dragging': dragging}"
+         @click.capture="suppressClick">
+        <!-- the card under the finger, not under a native drag image -->
+        <div v-if="ghost" class="drag-ghost" :style="{left: ghost.x + 'px', top: ghost.y + 'px'}">
+            {{ ghost.label }}
+        </div>
         <!-- desktop: one block per week, days across, meal types down -->
         <section v-for="week in weeks" :key="week.key" v-show="!compact" class="week">
             <div class="week__grid week__grid--head">
@@ -16,13 +21,11 @@
                     <span class="week__slot-time">{{ slot.time }}</span>
                 </div>
                 <div v-for="day in week.days" :key="day.key + slot.key" class="week__cell"
-                     :class="{'is-over': overKey === day.key + slot.key, 'is-today': day.isToday}"
-                     @dragover.prevent="overKey = day.key + slot.key"
-                     @dragleave="leave(day.key + slot.key)"
-                     @drop.prevent="dropOn(day.date, slot)"
+                     :data-slot="day.key + '|' + slot.key"
+                     :class="{'is-over': overKey === day.key + '|' + slot.key, 'is-today': day.isToday}"
                      @click="emit('create', slotDate(day.date, slot), slot.type)">
                     <meal-plan-entry v-for="plan in entries(day.key, slot.key)" :key="plan.id"
-                                     :plan="plan" @dragstart="dragging = plan"
+                                     :plan="plan" @press="press"
                                      @delete="(p: MealPlan) => emit('delete', p)" @click.stop></meal-plan-entry>
                 </div>
             </div>
@@ -37,10 +40,8 @@
                     <span class="day__date">{{ day.dayLong }}</span>
                 </div>
                 <div v-for="slot in slots" :key="slot.key + 'm'" class="day__slot"
-                     :class="{'is-over': overKey === day.key + slot.key + 'm'}"
-                     @dragover.prevent="overKey = day.key + slot.key + 'm'"
-                     @dragleave="leave(day.key + slot.key + 'm')"
-                     @drop.prevent="dropOn(day.date, slot)"
+                     :data-slot="day.key + '|' + slot.key"
+                     :class="{'is-over': overKey === day.key + '|' + slot.key}"
                      @click="emit('create', slotDate(day.date, slot), slot.type)">
                     <div class="day__slot-label">
                         <span class="week__slot-name">{{ slot.name }}</span>
@@ -48,7 +49,7 @@
                     </div>
                     <div class="day__slot-body">
                         <meal-plan-entry v-for="plan in entries(day.key, slot.key)" :key="plan.id + 'm'"
-                                         :plan="plan" @dragstart="dragging = plan"
+                                         :plan="plan" @press="press"
                                          @delete="(p: MealPlan) => emit('delete', p)" @click.stop></meal-plan-entry>
                     </div>
                 </div>
@@ -89,6 +90,7 @@ const {smAndDown} = useDisplay()
 const compact = computed(() => smAndDown.value)
 const dragging = ref<MealPlan | null>(null)
 const overKey = ref<string | null>(null)
+const ghost = ref<{ x: number, y: number, label: string } | null>(null)
 
 /** slot times used when a meal type has none of its own */
 const FALLBACK_TIME: Record<string, string> = {
@@ -205,16 +207,128 @@ function slotDate(date: Date, slot: Slot): Date {
     return day.set({hour: Number(clock[1]), minute: Number(clock[2]), second: 0, millisecond: 0}).toJSDate()
 }
 
-function leave(key: string) {
-    if (overKey.value === key) overKey.value = null
+/** every visible day once, flat, so a hit-test is one lookup and not a walk of the weeks */
+const allDays = computed(() => weeks.value.flatMap(w => w.days))
+
+/**
+ * Drag and drop on a touch screen. HTML5 drag events never fire on a finger, so the
+ * planner runs its own: a mouse starts dragging as soon as it moves 6 px, a finger after
+ * a 260 ms hold (a short swipe has to stay a scroll). The card under the finger is read
+ * with elementFromPoint, and the drop finds its slot from the cell's data-slot.
+ */
+const HOLD_MS = 260
+const TOUCH_SLOP = 10
+const MOUSE_SLOP = 6
+
+let pending: { plan: MealPlan, x: number, y: number, pointerId: number, timer: number | null } | null = null
+/** a click that follows a drop belongs to nobody */
+let suppressClicksUntil = 0
+
+function press(plan: MealPlan, event: PointerEvent) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    // a press that never got its pointerup must not leave a second set of listeners
+    // behind: two releases would send the same PUT twice
+    detach()
+    cancelPending()
+    pending = {plan, x: event.clientX, y: event.clientY, pointerId: event.pointerId, timer: null}
+    if (event.pointerType === 'touch') {
+        pending.timer = window.setTimeout(() => {
+            if (pending) begin(pending.plan, pending.x, pending.y)
+            pending = null
+        }, HOLD_MS)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', release)
+    window.addEventListener('pointercancel', release)
 }
 
-function dropOn(date: Date, slot: Slot) {
+function begin(plan: MealPlan, x: number, y: number) {
+    dragging.value = plan
+    ghost.value = {x, y, label: titleOf(plan)}
+    document.addEventListener('touchmove', stopScroll, {passive: false})
+    navigator.vibrate?.(8)
+}
+
+function stopScroll(event: TouchEvent) {
+    if (dragging.value) event.preventDefault()
+}
+
+function titleOf(plan: MealPlan): string {
+    return plan.title || plan.recipe?.name || 'ERROR'
+}
+
+function move(event: PointerEvent) {
+    if (!dragging.value) {
+        if (!pending || event.pointerId !== pending.pointerId) return
+        const travel = Math.hypot(event.clientX - pending.x, event.clientY - pending.y)
+        // a finger that moves first is scrolling, a mouse that moves is dragging
+        if (travel < (event.pointerType === 'touch' ? TOUCH_SLOP : MOUSE_SLOP)) return
+        if (event.pointerType === 'touch') {
+            cancelPending()
+            return
+        }
+        const plan = pending.plan
+        cancelPending()
+        begin(plan, event.clientX, event.clientY)
+    }
+    if (!ghost.value) return
+    ghost.value = {...ghost.value, x: event.clientX, y: event.clientY}
+    overKey.value = slotUnder(event.clientX, event.clientY)?.key ?? null
+}
+
+function slotUnder(x: number, y: number): { key: string, date: Date, slot: Slot } | null {
+    // elementsFromPoint, not elementFromPoint: on a phone the fixed bottom bar can sit
+    // on top of the last row, and a finger there still means that row
+    let cell: HTMLElement | null = null
+    for (const element of document.elementsFromPoint(x, y)) {
+        cell = element.closest('[data-slot]') as HTMLElement | null
+        if (cell) break
+    }
+    if (!cell?.dataset.slot) return null
+    const [dayKey, slotKey] = cell.dataset.slot.split('|')
+    const day = allDays.value.find(d => d.key === dayKey)
+    const slot = slots.value.find(t => t.key === slotKey)
+    if (!day || !slot) return null
+    return {key: cell.dataset.slot, date: day.date, slot}
+}
+
+function release() {
+    const target = dragging.value ? overKey.value : null
     const plan = dragging.value
-    overKey.value = null
+    cleanup()
+    if (!plan || !target) return
+    const cell = allDays.value.find(d => target.startsWith(d.key + '|'))
+    const slot = slots.value.find(t => t.key === target.split('|')[1])
+    if (!cell || !slot) return
+    suppressClicksUntil = Date.now() + 400
+    emit('move', plan, slotDate(cell.date, slot), slot.type)
+}
+
+function cancelPending() {
+    if (pending?.timer) window.clearTimeout(pending.timer)
+    pending = null
+}
+
+function detach() {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', release)
+    window.removeEventListener('pointercancel', release)
+    document.removeEventListener('touchmove', stopScroll)
+}
+
+function cleanup() {
+    cancelPending()
+    detach()
     dragging.value = null
-    if (!plan) return
-    emit('move', plan, slotDate(date, slot), slot.type)
+    overKey.value = null
+    ghost.value = null
+}
+
+/** a drop ends in a click on whatever is under the finger; it must not open a dialog */
+function suppressClick(event: MouseEvent) {
+    if (Date.now() >= suppressClicksUntil) return
+    event.stopPropagation()
+    event.preventDefault()
 }
 </script>
 
@@ -232,6 +346,34 @@ function dropOn(date: Date, slot: Slot) {
 /* the phone layout scrolls behind a fixed bottom bar; keep the last slot reachable */
 .plan-week--compact {
     padding-bottom: 5.5rem;
+}
+
+/* the card that follows the finger: fixed, so no cell clips it, and never in the way of
+ * the hit-test under it */
+.drag-ghost {
+    position: fixed;
+    z-index: 3000;
+    max-width: 11rem;
+    padding: 5px 9px;
+    border-radius: 8px;
+    background: rgb(var(--v-theme-surface));
+    box-shadow: 0 10px 24px -12px rgba(60, 40, 25, .55), inset 3px 0 0 0 rgb(var(--v-theme-primary));
+    font-size: .78rem;
+    font-weight: 600;
+    line-height: 1.25;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    opacity: .96;
+}
+
+.plan-week--dragging {
+    cursor: grabbing;
+}
+
+/* while a finger drags, a scroll must not start under it */
+.plan-week--dragging .week__cell,
+.plan-week--dragging .day__slot {
+    scroll-behavior: auto;
 }
 
 .week {

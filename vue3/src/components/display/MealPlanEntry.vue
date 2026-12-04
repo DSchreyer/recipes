@@ -1,6 +1,8 @@
 <template>
-    <div class="entry" :style="{'--meal-ink': ink}" :draggable="true" :title="title"
-         @dragstart="emit('dragstart', plan)">
+    <div class="entry" :style="{'--meal-ink': ink}" :title="title"
+         @pointerdown="(event: PointerEvent) => emit('press', plan, event)"
+         @click="dialog = true"
+         @contextmenu.prevent>
         <div class="entry__body">
             <div class="entry__title">{{ title }}</div>
             <div class="entry__meta">
@@ -9,13 +11,16 @@
                 <i v-if="plan.shopping" class="fas fa-basket-shopping entry__cart" aria-hidden="true"></i>
             </div>
         </div>
-        <model-edit-dialog model="MealPlan" :item="plan"
+        <!-- v-model, not activator="parent": the dialog's own root element is a
+             comment while it is closed, so Vuetify had nothing to hang the click
+             on and a tap on the card did nothing. -->
+        <model-edit-dialog v-model="dialog" model="MealPlan" :item="plan"
                            @delete="(p: MealPlan) => emit('delete', p)"></model-edit-dialog>
     </div>
 </template>
 
 <script setup lang="ts">
-import {computed} from "vue";
+import {computed, ref} from "vue";
 import {MealPlan} from "@/openapi";
 import ModelEditDialog from "@/components/dialogs/ModelEditDialog.vue";
 import RatingStars from "@/components/display/RatingStars.vue";
@@ -27,9 +32,12 @@ import RatingStars from "@/components/display/RatingStars.vue";
 const props = defineProps<{ plan: MealPlan }>()
 
 const emit = defineEmits({
-    dragstart: (plan: MealPlan) => true,
+    /** pointerdown, not dragstart: touch browsers never fire the HTML5 drag events */
+    press: (plan: MealPlan, event: PointerEvent) => true,
     delete: (plan: MealPlan) => true,
 })
+
+const dialog = ref(false)
 
 const title = computed(() => {
     if (props.plan.title) return props.plan.title
@@ -64,6 +72,10 @@ const ink = computed(() => {
     box-shadow: inset 3px 0 0 0 var(--meal-ink);
     cursor: pointer;
     overflow: hidden;
+    /* a long press must not select the title or raise the iOS callout, it drags */
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
     transition: box-shadow .15s ease, transform .15s ease;
 }
 
