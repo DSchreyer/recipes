@@ -678,6 +678,7 @@ import {VFileUpload} from 'vuetify/labs/VFileUpload'
 import ImportLogViewer from "@/components/display/ImportLogViewer.vue";
 import {DateTime} from "luxon";
 import {useDjangoUrls} from "@/composables/useDjangoUrls";
+import {getCookie} from "@/utils/cookie";
 import bookmarkletJs from '@/assets/bookmarklet_v3?url'
 import StepIngredientSorterDialog from "@/components/dialogs/StepIngredientSorterDialog.vue";
 import {mergeAllSteps, splitAllSteps, splitStep} from "@/utils/step_utils.ts";
@@ -731,7 +732,7 @@ const {mobile} = useDisplay()
 const router = useRouter()
 const {t} = useI18n()
 const {updateRecipeImage, doAiImport, doAiImportFromSource, doAppImport, fileApiLoading} = useFileApi()
-const {getFullUrl} = useDjangoUrls()
+const {getFullUrl, getDjangoUrl} = useDjangoUrls()
 
 const bookmarkletContent = computed(() => {
     return 'javascript:(function(){' +
