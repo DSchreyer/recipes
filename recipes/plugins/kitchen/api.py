@@ -39,18 +39,26 @@ def _state(request, days, seed: str, overrides: str) -> dict:
             "label": plan.day_label(day),
             "weekday": day.strftime("%A"),
             "planned": ({"title": found.get("title"), "recipe_id": found.get("recipe_id"),
-                         "servings": found.get("servings")} if found else None),
+                         "servings": int(found["servings"]) if found.get("servings") else None}
+                        if found else None),
             "dishes": [{"id": d["recipe_id"], "name": d["name"], "image": d["image_url"],
                         "axes": list(d["axes"]), "minutes": d["minutes"]}
                        for d in _dish_rows([dish.recipe_id for dish in picks.get(iso, [])], space)],
         })
+    # The picker is the horizon *plus* whatever the URL already chose: a link
+    # to a date eight months out would otherwise render day sections with no
+    # chip lit up, and no way to untick them. Appended, not merged, so the
+    # calendar still starts today and the outsider sits at its end.
+    grid = plan.horizon()
+    grid += sorted(set(days) - set(grid))
+
     return {
         "days": rows,
         "count": len(rows),
         "presets": [{"label": p["label"], "days": [d.isoformat() for d in plan.parse_days(p["csv"])]}
                     for p in _presets(seed, overrides)],
         "picker": [{"iso": d.isoformat(), "label": plan.day_label(d), "on": d in days}
-                   for d in plan.horizon()],
+                   for d in grid],
         "seed": seed,
         "re": overrides,
         "needs_seed": not seed,
@@ -117,7 +125,8 @@ class PlanDataView(View):
                         plan.MealPlan.objects.filter(space=space, from_date__date=day[0]).delete()
                     wrote, message = _plan_meal(space, recipe, day[0], request.user)
                     if wrote:
-                        message = f"{recipe.name} steht am {plan.day_label(day[0])}."
+                        # day_label already ends in a full stop ("Mo 5.4.").
+                        message = f"{recipe.name} steht am {plan.day_label(day[0])}"
 
         elif action == "unplan":
             day = plan.parse_days(str(body.get("day") or ""))
