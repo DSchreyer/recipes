@@ -47,40 +47,42 @@
                 <!-- v-btn, not v-chip: VChip renders as an empty comment in this
                      app's Vuetify setup, and a switch that does not draw is worse
                      than a plain one that does. -->
-                <v-btn class="pre__chip" :class="{'pre__chip--on': filters.protein}" rounded="pill"
-                       :variant="filters.protein ? 'tonal' : 'outlined'"
-                       :color="filters.protein ? 'primary' : undefined" size="small"
-                       prepend-icon="fa-solid fa-dumbbell"
-                       :aria-pressed="filters.protein"
-                       @click="setFilter('protein', !filters.protein)">Proteinreich</v-btn>
-                <v-btn class="pre__chip" :class="{'pre__chip--on': filters.veg}" rounded="pill"
-                       :variant="filters.veg ? 'tonal' : 'outlined'"
-                       :color="filters.veg ? 'primary' : undefined" size="small"
-                       prepend-icon="fa-solid fa-leaf"
-                       :aria-pressed="filters.veg"
-                       @click="setFilter('veg', !filters.veg)">Vegetarisch</v-btn>
-
+                <v-btn v-for="m in MODES" :key="m.value" class="pre__chip"
+                       :class="{'pre__chip--on': filters.mode === m.value}" rounded="pill"
+                       :variant="filters.mode === m.value ? 'tonal' : 'outlined'"
+                       :color="filters.mode === m.value ? 'primary' : undefined" size="small"
+                       :prepend-icon="m.icon" :aria-pressed="filters.mode === m.value"
+                       @click="setMode(m.value)">{{ m.label }}</v-btn>
 
                 <span class="pre__sep"></span>
 
-                <span class="pre__sub">Zeit</span>
-                <v-btn-toggle class="seg" :model-value="filters.max" density="compact"
-                              variant="text" mandatory divided @update:model-value="setMax">
-                    <v-btn :value="0" size="small">egal</v-btn>
-                    <v-btn :value="30" size="small">≤ 30 Min</v-btn>
-                    <v-btn :value="45" size="small">≤ 45 Min</v-btn>
-                </v-btn-toggle>
+                <v-btn class="pre__time" variant="text" size="small" rounded="pill"
+                       prepend-icon="fa-regular fa-clock" @click="cycleTime">
+                    {{ filters.max ? `≤ ${filters.max} Min` : 'Zeit egal' }}
+                </v-btn>
 
                 <v-text-field v-model="filters.q" class="pre__q" density="compact" variant="solo-filled"
                               flat hide-details clearable prepend-inner-icon="fa-solid fa-magnifying-glass"
                               placeholder="Zutat oder Gericht" @update:model-value="queueSearch"/>
 
                 <span v-if="state.pool" class="pre__count" :class="{'pre__count--none': !state.pool.matched}">
-                    {{ state.pool.matched }} von {{ state.pool.total }} Gerichten
+                    <template v-if="filters.mode === 'mix'">
+                        aus {{ state.pool.total }} Gerichten
+                    </template>
+                    <template v-else>
+                        {{ state.pool.matched }} von {{ state.pool.total }} Gerichten
+                    </template>
                 </span>
                 <v-btn v-if="hasFilters" class="pre__reset" variant="text" size="small"
                        prepend-icon="fa-solid fa-xmark" @click="resetFilters">Zurücksetzen
                 </v-btn>
+
+                <!-- One sentence, only where it is needed: a mix is not the same
+                     question as a filter, and the strip has to say so once. -->
+                <p v-if="filters.mode === 'mix'" class="pre__hint">
+                    Eine Karte mit viel Protein, eine vegetarische, eine in unter 30 Minuten – nie
+                    zwei mit demselben Hauptbestandteil.
+                </p>
             </section>
 
             <v-sheet class="plan__bar" color="transparent">
@@ -265,14 +267,22 @@ const route = useRoute()
 const router = useRouter()
 
 interface PlanFilters {
-    protein: boolean
-    veg: boolean
+    mode: string
     max: number
     q: string
 }
 
 const state = ref<PlanState | null>(null)
-const filters = reactive<PlanFilters>({protein: false, veg: false, max: 0, q: ""})
+const filters = reactive<PlanFilters>({mode: "mix", max: 0, q: ""})
+
+/** The five questions the household actually asks of a dinner. */
+const MODES: { value: string, label: string, icon: string }[] = [
+    {value: "mix", label: "Mischung", icon: "fa-solid fa-shuffle"},
+    {value: "protein", label: "Viel Protein", icon: "fa-solid fa-dumbbell"},
+    {value: "veg", label: "Vegetarisch", icon: "fa-solid fa-leaf"},
+    {value: "quick", label: "Schnell", icon: "fa-solid fa-bolt"},
+    {value: "weekend", label: "Wochenende", icon: "fa-solid fa-wine-glass"},
+]
 const shown = ref<DishRow | null>(null)
 const shownIso = ref<string>("")
 let searchTimer: ReturnType<typeof setTimeout> | null = null
@@ -282,7 +292,7 @@ const wishText = reactive<Record<string, string>>({})
 
 const offers = computed(() => state.value?.days.reduce((n, d) => n + d.dishes.length, 0) ?? 0)
 const standing = computed(() => state.value?.days.filter(d => d.planned && d.planned.recipe_id).length ?? 0)
-const hasFilters = computed(() => filters.protein || filters.veg || filters.max > 0 || !!filters.q.trim())
+const hasFilters = computed(() => filters.mode !== "mix" || filters.max > 0 || !!filters.q.trim())
 
 const DOW = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
@@ -304,8 +314,7 @@ function query() {
     const q: Record<string, string | string[]> = {days: state.value.days.map(d => d.iso)}
     if (state.value.seed) q.seed = state.value.seed
     if (state.value.re) q.re = state.value.re
-    if (filters.protein) q.protein = "1"
-    if (filters.veg) q.veg = "1"
+    if (filters.mode !== "mix") q.mode = filters.mode
     if (filters.max) q.max = String(filters.max)
     if (filters.q.trim()) q.q = filters.q.trim()
     return q
@@ -322,8 +331,7 @@ async function read(days: string[], seed: string, re: string) {
     days.forEach(d => q.append("days", d))
     if (seed) q.set("seed", seed)
     if (re) q.set("re", re)
-    if (filters.protein) q.set("protein", "1")
-    if (filters.veg) q.set("veg", "1")
+    if (filters.mode !== "mix") q.set("mode", filters.mode)
     if (filters.max) q.set("max", String(filters.max))
     if (filters.q.trim()) q.set("q", filters.q.trim())
     const res = await fetch(getDjangoUrl(`api/plugins/kitchen/plan-data/?${q.toString()}`, false), {
@@ -348,8 +356,7 @@ async function send(body: Record<string, unknown>, key: string) {
         const next = await res.json() as PlanState
         state.value = next
         if (next.filters) {
-            filters.protein = !!next.filters.protein
-            filters.veg = !!next.filters.veg
+            filters.mode = next.filters.mode || "mix"
             filters.max = next.filters.max || 0
         }
         message.value = next.ok === false ? (next.message ?? "Das hat nicht geklappt.") : (next.message ?? "")
@@ -364,20 +371,23 @@ async function send(body: Record<string, unknown>, key: string) {
 const selected = () => state.value?.days.map(d => d.iso) ?? []
 
 function resetFilters() {
-    filters.protein = false
-    filters.veg = false
+    filters.mode = "mix"
     filters.max = 0
     filters.q = ""
     reload()
 }
 
-function setFilter(key: "protein" | "veg", value: boolean) {
-    filters[key] = value
+/** A mode is a choice, not a switch: tapping the active one goes back to the mix. */
+function setMode(value: string) {
+    filters.mode = filters.mode === value ? "mix" : value
     reload()
 }
 
-function setMax(value: number | string | null) {
-    filters.max = Number(value) || 0
+/** One control instead of three: egal → 30 → 45 → egal. */
+const TIMES = [0, 30, 45]
+function cycleTime() {
+    const index = TIMES.indexOf(filters.max)
+    filters.max = TIMES[(index + 1) % TIMES.length]
     reload()
 }
 
@@ -469,8 +479,11 @@ onMounted(async () => {
     const days = (Array.isArray(raw) ? raw : raw ? [raw] : []).map(String)
     // The filters are part of the link: opening a shared plan must show the
     // same dishes, not the same days with a different question asked.
-    filters.protein = String(route.query.protein ?? "") === "1"
-    filters.veg = String(route.query.veg ?? "") === "1"
+    const mode = String(route.query.mode ?? "")
+    // Old links carry protein=1 / veg=1: they still open the same question.
+    filters.mode = mode
+        || (String(route.query.protein ?? "") === "1" ? "protein"
+            : String(route.query.veg ?? "") === "1" ? "veg" : "mix")
     filters.max = Number(route.query.max ?? 0) || 0
     filters.q = String(route.query.q ?? "")
     try {
@@ -615,40 +628,20 @@ onMounted(async () => {
     margin: 0 0.15rem;
 }
 
-.pre__sub {
-    font-size: 0.62rem;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: rgba(var(--v-theme-on-surface), 0.5);
-}
-
-/* Same language as the two switches: the chosen option is a soft primary
-   fill, the others are plain text on a neutral track. */
-.seg {
-    background: rgba(var(--v-theme-on-surface), 0.05);
-    border-radius: 999px;
-    padding: 2px;
-    gap: 2px;
-}
-
-.seg .v-btn {
-    background: transparent !important;
-    color: rgba(var(--v-theme-on-surface), 0.72) !important;
-    box-shadow: none !important;
-}
-
-.seg .v-btn--active {
-    background: rgba(var(--v-theme-primary), 0.14) !important;
-    color: rgb(var(--v-theme-primary)) !important;
-    font-weight: 500;
-}
-
-.seg .v-btn {
+.pre__time {
     text-transform: none;
     letter-spacing: 0;
-    min-width: 3.6rem;
-    border-radius: 999px !important;
-    font-size: 0.76rem;
+    font-size: 0.78rem;
+    color: rgba(var(--v-theme-on-surface), 0.7) !important;
+    padding-inline: 0.4rem;
+}
+
+.pre__hint {
+    flex: 1 0 100%;
+    margin: 0;
+    font-size: 0.72rem;
+    line-height: 1.4;
+    color: rgba(var(--v-theme-on-surface), 0.55);
 }
 
 .pre__q {

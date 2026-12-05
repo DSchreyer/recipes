@@ -44,6 +44,8 @@ SEASON_BY_MONTH = {
 
 OPTIONS_PER_DAY = 3
 SHORTLIST_PER_DAY = 8
+# A mix draws from wider than a filter does: its three roles are three questions.
+MIX_SHORTLIST = 30
 NO_REPEAT_DAYS = 21
 HORIZON_DAYS = 21
 FAST_MINUTES = 30
@@ -76,6 +78,21 @@ CUSTOMARY_GRAMS = {"Esslöffel": 15.0, "EL": 15.0, "Teelöffel": 5.0, "TL": 5.0,
 VEGETARIAN_LEAVES = frozenset({"Vegetarisch", "vegetarisch", "Vegan", "vegan", "vegetarian"})
 # "Proteinreich" is a fact, not a mood: 25 g per portion is a third of the day.
 PROTEIN_RICH_G = 25.0
+
+# What the household asks the plan for. Each one is a different question, not an
+# extra filter bolted onto the last: "Mischung" is a *composition* of the three
+# cards (one that carries protein, one vegetarian, one quick), the other four
+# narrow the pool. Daniel, 2026-12-05: "nicht nur proteinreich und vegetarisch …
+# manchmal will ich einfach eine gute mischung".
+MODES = {
+    "mix": "Mischung",
+    "protein": "Viel Protein",
+    "veg": "Vegetarisch",
+    "quick": "Schnell",
+    "weekend": "Wochenende",
+}
+MODE_DEFAULT = "mix"
+MIX_ROLES = (("protein", "Viel Protein"), ("veg", "Vegetarisch"), ("quick", "Schnell"))
 
 # What may be a dinner. The library also holds 62 `Rezepttyp::Grundlagen` pages
 # (reference tables, techniques, components), four `Beilagen` and four
@@ -152,6 +169,10 @@ class Dish:
     nutrition: "Nutrition | None" = None
     vegetarian: bool = False
     text: str = ""
+    # `Hauptzutat` and `Aufwand` as leaves: a mix must not put three rice
+    # dishes on one evening, and a weekend dish is a different evening.
+    main: str = ""
+    effort: str = ""
 
     @property
     def minutes(self) -> str:
@@ -205,36 +226,49 @@ class Nutrition:
 class Filters:
     """What the household asked for before the ranking ran.
 
-    Every field is in the URL, so "proteinreich, unter 30 Minuten, mit Linsen"
+    Every field is in the URL, so "vegetarisch, unter 30 Minuten, mit Linsen"
     is a bookmark and not a session.
     """
 
-    protein: bool = False
-    veg: bool = False
+    mode: str = MODE_DEFAULT
     max_minutes: int | None = None
     q: str = ""
 
     @property
     def active(self) -> bool:
-        return self.protein or self.veg or bool(self.max_minutes) or bool(self.q.strip())
+        return self.mode != MODE_DEFAULT or bool(self.max_minutes) or bool(self.q.strip())
 
     def as_dict(self) -> dict:
-        return {"protein": self.protein, "veg": self.veg,
-                "max": self.max_minutes or 0, "q": self.q.strip()}
+        return {"mode": self.mode, "max": self.max_minutes or 0, "q": self.q.strip()}
 
     def matches(self, dish: "Dish") -> bool:
-        if self.veg and not dish.vegetarian:
+        """The hard questions. `mix` asks none of them — it composes instead."""
+        if self.mode == "protein" and not _is_protein(dish):
+            return False
+        if self.mode == "veg" and not dish.vegetarian:
+            return False
+        if self.mode == "quick" and not _is_quick(dish):
+            return False
+        if self.mode == "weekend" and not _is_weekend(dish):
             return False
         if self.max_minutes and dish.working_time and dish.working_time > self.max_minutes:
             return False
-        if self.protein:
-            has = dish.nutrition is not None and dish.nutrition.protein_rich
-            if not has:
-                return False
         needle = self.q.strip().lower()
         if needle and needle not in dish.text:
             return False
         return True
+
+
+def _is_protein(dish: "Dish") -> bool:
+    return dish.nutrition is not None and dish.nutrition.protein_rich
+
+
+def _is_quick(dish: "Dish") -> bool:
+    return 0 < dish.working_time <= FAST_MINUTES
+
+
+def _is_weekend(dish: "Dish") -> bool:
+    return dish.effort == "Wochenende" or dish.working_time > LONG_MINUTES
 
 
 def filters_from(data) -> Filters:
@@ -246,7 +280,12 @@ def filters_from(data) -> Filters:
         return str(value or "").strip().lower() in {"1", "true", "ja", "on", "yes"}
 
     minutes = str(data.get("max") or "").strip()
-    return Filters(protein=flag("protein"), veg=flag("veg"),
+    mode = str(data.get("mode") or "").strip().lower()
+    if mode not in MODES:
+        # Links written before the modes existed still work: protein=1 was a
+        # switch, it is now a mode.
+        mode = "protein" if flag("protein") else "veg" if flag("veg") else MODE_DEFAULT
+    return Filters(mode=mode,
                    max_minutes=int(minutes) if minutes.isdigit() and int(minutes) > 0 else None,
                    q=str(data.get("q") or ""))
 
@@ -317,6 +356,15 @@ def _nutrition(recipe, conversions: dict) -> Nutrition | None:
         covered=covered, total=total,
         kcal_all=totals["Kalorien"], protein_all=totals["Proteine"],
     )
+
+
+def _leaf(names: set[str], prefix: str) -> str:
+    """The deepest `Hauptzutat::…` value, or "" when the dish carries none."""
+    found = ""
+    for name in sorted(names):
+        if name.startswith(prefix):
+            found = name.split("::")[-1]
+    return found
 
 
 def _axes(names: set[str]) -> tuple[str, ...]:
@@ -393,6 +441,8 @@ def pool(days: list[date], space) -> list[Dish]:
             nutrition=_nutrition(recipe, conversions),
             vegetarian=bool(leaves_all & VEGETARIAN_LEAVES),
             text=" ".join([recipe.name.lower(), *sorted(n.lower() for n in names)]),
+            main=_leaf(names, "Hauptzutat::"),
+            effort=_leaf(names, "Aufwand::"),
         ))
     return dishes
 
@@ -411,7 +461,7 @@ def score(dish: Dish, day: date, filters: "Filters | None" = None) -> float:
             total += 1.0
         elif dish.working_time > LONG_MINUTES:
             total -= 0.8
-    if filters is not None and filters.protein and dish.nutrition is not None:
+    if filters is not None and filters.mode == "protein" and dish.nutrition is not None:
         # Only when the box is ticked: otherwise a stir-fry would outrank a
         # dish this kitchen rated five stars, for a number nobody asked about.
         total += min(dish.nutrition.protein / 12.0, 2.5)
@@ -487,10 +537,83 @@ def seeds_for(days: list[date], base: str, overrides: str = "") -> dict[str, str
     return {day.isoformat(): per_day.get(day.isoformat(), base) for day in days}
 
 
+def _weighted(options: list[Dish], seed: str, day: date, salt: str) -> Dish | None:
+    """One dish out of a short package, the front ones likelier."""
+    if not options:
+        return None
+    weights = [1.0 / (index + 1.2) for index in range(len(options))]
+    roll = int.from_bytes(hashlib.sha256(
+        f"{seed}:{day.isoformat()}:{salt}".encode()).digest()[:4], "big") % 10_000 / 10_000.0
+    target, running = roll * sum(weights), 0.0
+    for index, weight in enumerate(weights):
+        running += weight
+        if target <= running:
+            return options[index]
+    return options[-1]
+
+
+def _compose(ranked: list[Dish], seed: str, day: date, count: int,
+             roles: dict | None = None) -> list[Dish]:
+    """The three cards of a *Mischung*: protein, vegetarian, quick — one each.
+
+    A filter would answer "all three must be protein"; a mix answers "one of the
+    three should be". That is the difference Daniel asked for, and it is why the
+    mix runs no filter at all: the pool stays whole and the hand is composed
+    from it, one card per role, no two sharing their main ingredient.
+    """
+    tests = {"protein": _is_protein, "veg": lambda d: d.vegetarian, "quick": _is_quick}
+    picked: list[Dish] = []
+    used: set[str] = set()
+    for role, _label in MIX_ROLES:
+        fresh = [d for d in ranked if tests[role](d) and d.recipe_id not in {p.recipe_id for p in picked}]
+        if not fresh:
+            continue
+        options = [d for d in fresh if d.main and d.main not in used] or fresh
+        choice = _weighted(options[:5], seed, day, role)
+        if choice is None:
+            continue
+        picked.append(choice)
+        used.add(choice.main)
+        if roles is not None:
+            roles[choice.recipe_id] = role
+    rest = [d for d in ranked if d.recipe_id not in {p.recipe_id for p in picked}]
+    while rest and len(picked) < count:
+        options = [d for d in rest if d.main and d.main not in used] or rest
+        choice = _weighted(options[:5], seed, day, f"fill{len(picked)}")
+        if choice is None:
+            break
+        picked.append(choice)
+        used.add(choice.main)
+        rest = [d for d in rest if d.recipe_id != choice.recipe_id]
+    return sorted(picked, key=lambda d: score(d, day), reverse=True)
+
+
+def _diverse(picked: list[Dish], ranked: list[Dish]) -> list[Dish]:
+    """No two cards of one evening share their main ingredient, where possible.
+
+    Three rice dishes is not a choice, it is one dish written three times.
+    """
+    seen: set[str] = set()
+    out: list[Dish] = []
+    for dish in picked:
+        if dish.main and dish.main in seen:
+            used = {d.recipe_id for d in out} | {d.recipe_id for d in picked}
+            swap = next((d for d in ranked if d.recipe_id not in used
+                         and d.main and d.main not in seen), None)
+            if swap is not None:
+                out.append(swap)
+                seen.add(swap.main)
+                continue
+        out.append(dish)
+        seen.add(dish.main)
+    return out
+
+
 def offers(days: list[date], space, seeds: dict[str, str],
            exclude: set[int] | None = None,
            filters: "Filters | None" = None,
-           stats: dict | None = None) -> dict[str, list[Dish]]:
+           stats: dict | None = None,
+           roles: dict | None = None) -> dict[str, list[Dish]]:
     """Three dishes per day, from the ranking above.
 
     The ranking is the engine, not a fallback. Measured 2026-12-03: asking the
@@ -498,25 +621,37 @@ def offers(days: list[date], space, seeds: dict[str, str],
     page needs an answer in under a second anyway. What the model is good at —
     writing a recipe that does not exist yet — happens through the import
     pipeline, not on the click that draws three cards.
+
+    `roles`, filled in place, says why each card is on screen when the mode is a
+    mix: "protein", "veg", "quick". Without it the household sees three dishes
+    and no reason they belong together.
     """
+    filters = filters or Filters()
     dishes = pool(days, space)
+    narrowed = [d for d in dishes if filters.matches(d)]
     if stats is not None:
         stats["total"] = len(dishes)
-    if filters is not None and filters.active:
-        dishes = [d for d in dishes if filters.matches(d)]
-    if stats is not None:
-        # The row has to say what the switches cost: "115 of 199" is the
-        # difference between a filter that works and one that silently eats
-        # the plan.
-        stats["matched"] = len(dishes)
-    by_id = {d.recipe_id: d for d in dishes}
+        # In a mix nothing is filtered out, so the honest number is how many
+        # dishes can fill one of its three roles.
+        stats["matched"] = (sum(1 for d in narrowed
+                                if _is_protein(d) or d.vegetarian or _is_quick(d))
+                            if filters.mode == MODE_DEFAULT else len(narrowed))
+    by_id = {d.recipe_id: d for d in narrowed}
     taken = set(exclude or ())
     out: dict[str, list[Dish]] = {}
     for day in days:
         key = day.isoformat()
-        ranked = shortlists(dishes, [day], seeds.get(key, "0"), taken=taken,
-                            filters=filters)[key]
-        picked = _pick(ranked, seeds.get(key, "0"), day, OPTIONS_PER_DAY)
+        seed = seeds.get(key, "0")
+        if filters.mode == MODE_DEFAULT:
+            # A role can sit at rank 20 of the day: a mix drawn from the top
+            # eight would keep offering three of the same kind.
+            wide = sorted((d for d in narrowed if d.recipe_id not in taken),
+                          key=lambda d: score(d, day, filters) + _jitter(seed, day, d.recipe_id),
+                          reverse=True)[:MIX_SHORTLIST]
+            picked = _compose(wide, seed, day, OPTIONS_PER_DAY, roles)
+        else:
+            shortlist = shortlists(narrowed, [day], seed, taken=taken, filters=filters)[key]
+            picked = _diverse(_pick(shortlist, seed, day, OPTIONS_PER_DAY), shortlist)
         taken.update(d.recipe_id for d in picked)
         out[key] = [d for d in picked if d.recipe_id in by_id]
     return out

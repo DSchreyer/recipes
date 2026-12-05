@@ -14,6 +14,8 @@
                 </button>
                 <div class="dish__body">
                     <button type="button" class="dish__name" @click="$emit('open', dish)">{{ dish.name }}</button>
+                    <!-- Why this card is on screen: in a Mischung each one has a job. -->
+                    <span v-if="dish.role" class="dish__role" :class="`dish__role--${dish.role}`">{{ roleLabel(dish.role) }}</span>
                     <p class="dish__meta">
                         <span v-if="dish.minutes" class="dish__min">{{ dish.minutes }}</span>
                         <span v-for="tag in dish.axes.slice(0, 2)" :key="tag" class="dish__tag">{{ tag }}</span>
@@ -62,6 +64,8 @@ export interface DishRow {
     axes: string[]
     minutes: string
     vegetarian?: boolean
+    main?: string
+    role?: string
     nutrition?: Nutrition | null
     description?: string
     servings?: number | null
@@ -81,6 +85,15 @@ defineEmits<{
 }>()
 
 const {getDjangoUrl} = useDjangoUrls()
+
+// A card in a Mischung has a job; saying which one is the difference between a
+// set of suggestions and a set that was put together on purpose.
+const ROLE_LABELS: Record<string, string> = {
+    protein: "Viel Protein",
+    veg: "Vegetarisch",
+    quick: "Schnell",
+}
+const roleLabel = (role: string) => ROLE_LABELS[role] ?? ""
 const img = (path: string) => getDjangoUrl(path.replace(/^\//, ""), false)
 // "42,0 g" is a tabular column; "42 g" is a sentence. Nobody needs the tenth.
 const grams = (value: number) => `${Math.round(value)} g`
@@ -186,6 +199,36 @@ const de = (value: number) => String(value).replace(".", ",")
 
 .dish__name:hover {
     text-decoration: underline;
+}
+
+/* The card's job in a Mischung. Muted, because it explains the card — it is
+   not a reason to cook it. */
+.dish__role {
+    align-self: flex-start;
+    margin-top: 2px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 0.66rem;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    font-weight: 600;
+    background: rgba(var(--v-theme-on-surface), 0.07);
+    color: rgba(var(--v-theme-on-surface), 0.7);
+}
+
+.dish__role--protein {
+    background: rgba(198, 40, 40, 0.1);
+    color: rgb(150, 30, 30);
+}
+
+.dish__role--veg {
+    background: rgba(46, 125, 50, 0.11);
+    color: rgb(32, 100, 38);
+}
+
+.dish__role--quick {
+    background: rgba(2, 119, 189, 0.1);
+    color: rgb(2, 95, 150);
 }
 
 .dish__meta {
