@@ -38,6 +38,32 @@
                 </v-btn>
             </div>
 
+            <!-- what the household wants, before the ranking runs -->
+            <div class="filters">
+                <v-btn class="filter" density="compact" size="small"
+                       :variant="filters.protein ? 'flat' : 'outlined'"
+                       :color="filters.protein ? 'primary' : undefined"
+                       :aria-pressed="filters.protein" prepend-icon="fa-solid fa-dumbbell"
+                       @click="setFilter('protein', !filters.protein)">Proteinreich</v-btn>
+                <v-btn class="filter" density="compact" size="small"
+                       :variant="filters.veg ? 'flat' : 'outlined'"
+                       :color="filters.veg ? 'primary' : undefined"
+                       :aria-pressed="filters.veg" prepend-icon="fa-solid fa-leaf"
+                       @click="setFilter('veg', !filters.veg)">Vegetarisch</v-btn>
+                <div class="filters__time">
+                    <span class="filters__label">Zeit</span>
+                    <v-btn-toggle :model-value="filters.max" density="compact" variant="outlined"
+                                  divided mandatory color="primary" @update:model-value="setMax">
+                        <v-btn :value="0" size="small">egal</v-btn>
+                        <v-btn :value="30" size="small">≤ 30</v-btn>
+                        <v-btn :value="45" size="small">≤ 45</v-btn>
+                    </v-btn-toggle>
+                </div>
+                <v-text-field v-model="filters.q" class="filters__q" density="compact" variant="outlined"
+                              hide-details clearable prepend-inner-icon="fa-solid fa-magnifying-glass"
+                              placeholder="Stichwort — z. B. Linsen, Ofengemüse" @update:model-value="queueSearch"></v-text-field>
+            </div>
+
             <v-sheet class="plan__bar" color="transparent">
                 <p class="plan__count">
                     <strong>{{ state.days.length }}</strong> {{ state.days.length === 1 ? 'Tag' : 'Tage' }}
@@ -95,7 +121,8 @@
                         <v-expansion-panel>
                             <v-expansion-panel-title class="set__more-title">Andere Vorschläge</v-expansion-panel-title>
                             <v-expansion-panel-text>
-                                <dish-cards :day="day" :busy="busy" :swap="true" @lock="lock"></dish-cards>
+                                <dish-cards :day="day" :busy="busy" :swap="true" @lock="lock"
+                                            @open="open"></dish-cards>
                             </v-expansion-panel-text>
                         </v-expansion-panel>
                     </v-expansion-panels>
@@ -109,7 +136,7 @@
                     </v-btn>
                 </div>
 
-                <dish-cards v-else :day="day" :busy="busy" @lock="lock"></dish-cards>
+                <dish-cards v-else :day="day" :busy="busy" @lock="lock" @open="open"></dish-cards>
 
                 <!-- one sentence becomes a recipe, for this day -->
                 <form class="wish" @submit.prevent="sendWish(day.iso, !!day.planned)">
@@ -139,6 +166,10 @@
                 </form>
             </section>
         </template>
+
+        <recipe-dialog :dish="shown" :iso="shownIso" :busy="busy"
+                       :swap="!!shownIso && !!dayPlanned(shownIso)" @close="shown = null"
+                       @lock="lockFromDialog"></recipe-dialog>
     </v-container>
 </template>
 
@@ -147,6 +178,8 @@ import {computed, onMounted, reactive, ref} from "vue"
 import {useRoute, useRouter} from "vue-router"
 import {useDjangoUrls} from "@/composables/useDjangoUrls"
 import DishCards from "./DishCards.vue"
+import RecipeDialog from "./RecipeDialog.vue"
+import type {DishRow} from "./DishCards.vue"
 
 /**
  * The household's dinner plan, inside Tandoor.
@@ -164,12 +197,7 @@ import DishCards from "./DishCards.vue"
  * the end so their chips are lit and can be unticked.
  */
 
-interface Dish {
-    id: number
-    name: string
-    image: string | null
-    axes: string[]
-    minutes: string
+interface Dish extends DishRow {
 }
 
 interface Planned {
@@ -192,6 +220,7 @@ interface PlanState {
     picker: { iso: string, label: string, on: boolean }[]
     seed: string
     re: string
+    filters: PlanFilters
     needs_seed: boolean
     ok?: boolean
     message?: string
@@ -201,7 +230,18 @@ const {getDjangoUrl} = useDjangoUrls()
 const route = useRoute()
 const router = useRouter()
 
+interface PlanFilters {
+    protein: boolean
+    veg: boolean
+    max: number
+    q: string
+}
+
 const state = ref<PlanState | null>(null)
+const filters = reactive<PlanFilters>({protein: false, veg: false, max: 0, q: ""})
+const shown = ref<DishRow | null>(null)
+const shownIso = ref<string>("")
+let searchTimer: ReturnType<typeof setTimeout> | null = null
 const busy = ref<string>("")
 const message = ref<string>("")
 const wishText = reactive<Record<string, string>>({})
@@ -228,7 +268,17 @@ function query() {
     const q: Record<string, string | string[]> = {days: state.value.days.map(d => d.iso)}
     if (state.value.seed) q.seed = state.value.seed
     if (state.value.re) q.re = state.value.re
+    if (filters.protein) q.protein = "1"
+    if (filters.veg) q.veg = "1"
+    if (filters.max) q.max = String(filters.max)
+    if (filters.q.trim()) q.q = filters.q.trim()
     return q
+}
+
+/** The four switches travel with every request, so a lock never silently
+ *  throws away the reason the household saw these dishes. */
+function withFilters(body: Record<string, unknown>) {
+    return {...filters, q: filters.q.trim(), ...body}
 }
 
 async function read(days: string[], seed: string, re: string) {
@@ -236,6 +286,10 @@ async function read(days: string[], seed: string, re: string) {
     days.forEach(d => q.append("days", d))
     if (seed) q.set("seed", seed)
     if (re) q.set("re", re)
+    if (filters.protein) q.set("protein", "1")
+    if (filters.veg) q.set("veg", "1")
+    if (filters.max) q.set("max", String(filters.max))
+    if (filters.q.trim()) q.set("q", filters.q.trim())
     const res = await fetch(getDjangoUrl(`api/plugins/kitchen/plan-data/?${q.toString()}`, false), {
         headers: {Accept: "application/json"},
         credentials: "same-origin",
@@ -252,11 +306,16 @@ async function send(body: Record<string, unknown>, key: string) {
             method: "POST",
             headers: {"Content-Type": "application/json", Accept: "application/json"},
             credentials: "same-origin",
-            body: JSON.stringify(body),
+            body: JSON.stringify(withFilters(body)),
         })
         if (!res.ok) throw new Error(`plan ${res.status}`)
         const next = await res.json() as PlanState
         state.value = next
+        if (next.filters) {
+            filters.protein = !!next.filters.protein
+            filters.veg = !!next.filters.veg
+            filters.max = next.filters.max || 0
+        }
         message.value = next.ok === false ? (next.message ?? "Das hat nicht geklappt.") : (next.message ?? "")
         await router.replace({name: "KitchenPlanPage", query: query()})
     } catch (e) {
@@ -267,6 +326,47 @@ async function send(body: Record<string, unknown>, key: string) {
 }
 
 const selected = () => state.value?.days.map(d => d.iso) ?? []
+
+function setFilter(key: "protein" | "veg", value: boolean) {
+    filters[key] = value
+    reload()
+}
+
+function setMax(value: number | string | null) {
+    filters.max = Number(value) || 0
+    reload()
+}
+
+/**
+ * A search field that fires on every keystroke would send a request per letter.
+ * 350 ms is under the time it takes to type the next word and over the time a
+ * request takes on this box.
+ */
+function queueSearch() {
+    if (searchTimer) clearTimeout(searchTimer)
+    searchTimer = setTimeout(reload, 350)
+}
+
+function reload() {
+    send({action: "read", days: selected(), seed: state.value?.seed ?? "", re: state.value?.re ?? ""},
+        "filters")
+}
+
+function open(dish: DishRow) {
+    shown.value = dish
+    shownIso.value = state.value?.days.find(d => d.dishes.some(x => x.id === dish.id))?.iso ?? ""
+}
+
+function dayPlanned(iso: string) {
+    return !!state.value?.days.find(d => d.iso === iso)?.planned?.recipe_id
+}
+
+/** Planning from inside the popup: the same action, then the popup closes
+ *  because the card behind it has already changed. */
+function lockFromDialog(iso: string, recipe: number, replace: boolean) {
+    shown.value = null
+    lock(iso, recipe, replace)
+}
 
 function toggle(iso: string) {
     const now = selected()
@@ -323,6 +423,12 @@ async function sendWish(iso: string, replace: boolean) {
 onMounted(async () => {
     const raw = route.query.days
     const days = (Array.isArray(raw) ? raw : raw ? [raw] : []).map(String)
+    // The filters are part of the link: opening a shared plan must show the
+    // same dishes, not the same days with a different question asked.
+    filters.protein = String(route.query.protein ?? "") === "1"
+    filters.veg = String(route.query.veg ?? "") === "1"
+    filters.max = Number(route.query.max ?? 0) || 0
+    filters.q = String(route.query.q ?? "")
     try {
         state.value = await read(days, String(route.query.seed ?? ""), String(route.query.re ?? ""))
         if (state.value.seed || days.length) await router.replace({name: "KitchenPlanPage", query: query()})
@@ -420,6 +526,45 @@ onMounted(async () => {
 }
 
 /* ── the bar ───────────────────────────────────────────────────────── */
+
+/* ── the pre-selection ─────────────────────────────────────────────── */
+
+.filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.6rem;
+    margin-top: 0.85rem;
+}
+
+.filter {
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.filters__time {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.filters__label {
+    font-size: 0.65rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: rgba(var(--v-theme-on-surface), 0.55);
+}
+
+.filters__time .v-btn {
+    text-transform: none;
+    letter-spacing: 0;
+    min-width: 2.6rem;
+}
+
+.filters__q {
+    flex: 1 1 14rem;
+    max-width: 22rem;
+}
 
 .plan__bar {
     display: flex;

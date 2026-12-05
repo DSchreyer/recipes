@@ -22,14 +22,16 @@ from . import plan, wish
 from .views import PLAN_DEFAULT_DAYS, _active_space, _dish_rows, _plan_meal, _presets
 
 
-def _state(request, days, seed: str, overrides: str) -> dict:
+def _state(request, days, seed: str, overrides: str, filters: plan.Filters | None = None) -> dict:
     """Everything one screen needs: the days, their dishes, what stands on them."""
     space = _active_space(request.user)
     standing = plan.planned(space, days) if space else {}
     picks: dict = {}
     if seed and space is not None:
         exclude = {v["recipe_id"] for v in standing.values() if v.get("recipe_id")}
-        picks = plan.offers(days, space, plan.seeds_for(days, seed, overrides), exclude)
+        picks = plan.offers(days, space, plan.seeds_for(days, seed, overrides), exclude,
+                            filters=filters)
+    details = plan.detail(space, [d.recipe_id for group in picks.values() for d in group]) if picks else {}
     rows = []
     for day in days:
         iso = day.isoformat()
@@ -41,9 +43,14 @@ def _state(request, days, seed: str, overrides: str) -> dict:
             "planned": ({"title": found.get("title"), "recipe_id": found.get("recipe_id"),
                          "servings": int(found["servings"]) if found.get("servings") else None}
                         if found else None),
-            "dishes": [{"id": d["recipe_id"], "name": d["name"], "image": d["image_url"],
-                        "axes": list(d["axes"]), "minutes": d["minutes"]}
-                       for d in _dish_rows([dish.recipe_id for dish in picks.get(iso, [])], space)],
+            "dishes": [{"id": dish.recipe_id, "name": dish.name, "image": dish.image_url,
+                        "axes": list(dish.axes), "minutes": dish.minutes,
+                        "vegetarian": dish.vegetarian,
+                        "nutrition": dish.nutrition.as_dict() if dish.nutrition else None,
+                        "description": details.get(dish.recipe_id, {}).get("description", ""),
+                        "servings": details.get(dish.recipe_id, {}).get("servings"),
+                        "ingredients": details.get(dish.recipe_id, {}).get("ingredients", [])}
+                       for dish in picks.get(iso, [])],
         })
     # The picker is the horizon *plus* whatever the URL already chose: a link
     # to a date eight months out would otherwise render day sections with no
@@ -61,6 +68,7 @@ def _state(request, days, seed: str, overrides: str) -> dict:
                    for d in grid],
         "seed": seed,
         "re": overrides,
+        "filters": (filters or plan.Filters()).as_dict(),
         "needs_seed": not seed,
     }
 
@@ -79,7 +87,8 @@ class PlanDataView(View):
             return JsonResponse({"ok": False, "message": "Nicht angemeldet."}, status=403)
         days = _days(request)
         return JsonResponse(_state(request, days, request.GET.get("seed", "").strip(),
-                                   request.GET.get("re", "").strip()))
+                                   request.GET.get("re", "").strip(),
+                                   plan.filters_from(request.GET)))
 
     def post(self, request):
         if not request.user.is_authenticated:
@@ -92,6 +101,7 @@ class PlanDataView(View):
         days = plan.parse_days(",".join(body.get("days") or [])) or plan.next_days(PLAN_DEFAULT_DAYS)
         seed = str(body.get("seed") or "").strip()
         overrides = str(body.get("re") or "").strip()
+        filters = plan.filters_from(body)
         action = body.get("action")
         space = _active_space(request.user)
         message, ok = "", True
@@ -195,6 +205,6 @@ class PlanDataView(View):
         else:
             ok, message = False, f"Unbekannte Aktion: {action}"
 
-        state = _state(request, days, seed, overrides)
+        state = _state(request, days, seed, overrides, filters)
         state.update({"ok": ok, "message": message})
         return JsonResponse(state)

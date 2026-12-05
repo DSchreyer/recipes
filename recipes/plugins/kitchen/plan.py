@@ -28,10 +28,10 @@ import secrets
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from django.db.models import Avg, Count, Max
+from django.db.models import Avg, Count, Max, Prefetch
 from django.utils import timezone
 
-from cookbook.models import CookLog, MealPlan, MealType, Recipe
+from cookbook.models import CookLog, MealPlan, MealType, Property, Recipe, UnitConversion
 
 # The season a month belongs to, as the taxonomy spells it (`Saison::Sommer`).
 SEASON_BY_MONTH = {
@@ -52,6 +52,29 @@ MEAL_TYPE_NAME = "Abendessen"
 WEEKDAYS = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
 
 AXIS_PREFIXES = ("Beilage::", "Hauptzutat::", "Herkunft::", "Aufwand::", "Saison::")
+
+# --- nutrition ----------------------------------------------------------------
+#
+# The library carries nutrition on the *food* rows: 493 of 763 ingredients know
+# their kcal, protein, carbohydrate and fat per 100 g (measured 2026-12-05,
+# `cookbook.models.Property` with `property_type.name` in NUTRIENT_TYPES). No
+# recipe carries a value of its own, so a dish's numbers are summed from its
+# ingredients, and only where the ingredient has a mass. An ingredient measured
+# in "Zehe" or "Prise" without a stored conversion cannot be counted; the panel
+# says how many were.
+
+NUTRIENT_TYPES = ("Kalorien", "Proteine", "Kohlenhydrate", "Fett")
+MASS_IN_GRAMS = {"Gramm": 1.0, "g": 1.0, "Kilogramm": 1000.0, "kg": 1000.0,
+                 "Milliliter": 1.0, "ml": 1.0, "Liter": 1000.0, "l": 1000.0}
+# Units with a customary weight, for the ingredients that carry none. Rough on
+# purpose: a spoon of oil and a spoon of flour differ by a fifth, which is not
+# what decides a dinner. Without them only a third of the ingredients counted.
+CUSTOMARY_GRAMS = {"Esslöffel": 15.0, "EL": 15.0, "Teelöffel": 5.0, "TL": 5.0,
+                   "Prise": 0.5, "Schuss": 10.0, "Spritzer": 2.0, "Zehe": 4.0,
+                   "Bund": 30.0, "Dose": 400.0}
+VEGETARIAN_LEAVES = frozenset({"Vegetarisch", "vegetarisch", "Vegan", "vegan", "vegetarian"})
+# "Proteinreich" is a fact, not a mood: 25 g per portion is a third of the day.
+PROTEIN_RICH_G = 25.0
 
 # What may be a dinner. The library also holds 62 `Rezepttyp::Grundlagen` pages
 # (reference tables, techniques, components), four `Beilagen` and four
@@ -125,6 +148,9 @@ class Dish:
     last_cooked: date | None
     seasons: tuple[str, ...]
     axes: tuple[str, ...]
+    nutrition: "Nutrition | None" = None
+    vegetarian: bool = False
+    text: str = ""
 
     @property
     def minutes(self) -> str:
@@ -133,6 +159,147 @@ class Dish:
     @property
     def rating_label(self) -> str:
         return f"{self.rating:.2f}".replace(".", ",") if self.rating is not None else ""
+
+
+@dataclass(frozen=True)
+class Nutrition:
+    """What one portion of a dish carries, and how much of it could be counted."""
+
+    kcal: float
+    protein: float
+    carbs: float
+    fat: float
+    covered: int
+    total: int
+
+    @property
+    def protein_rich(self) -> bool:
+        return self.protein >= PROTEIN_RICH_G
+
+    def as_dict(self) -> dict:
+        return {
+            "kcal": round(self.kcal), "protein": round(self.protein, 1),
+            "carbs": round(self.carbs, 1), "fat": round(self.fat, 1),
+            "covered": self.covered, "total": self.total,
+            "protein_rich": self.protein_rich,
+        }
+
+
+@dataclass(frozen=True)
+class Filters:
+    """What the household asked for before the ranking ran.
+
+    Every field is in the URL, so "proteinreich, unter 30 Minuten, mit Linsen"
+    is a bookmark and not a session.
+    """
+
+    protein: bool = False
+    veg: bool = False
+    max_minutes: int | None = None
+    q: str = ""
+
+    @property
+    def active(self) -> bool:
+        return self.protein or self.veg or bool(self.max_minutes) or bool(self.q.strip())
+
+    def as_dict(self) -> dict:
+        return {"protein": self.protein, "veg": self.veg,
+                "max": self.max_minutes or 0, "q": self.q.strip()}
+
+    def matches(self, dish: "Dish") -> bool:
+        if self.veg and not dish.vegetarian:
+            return False
+        if self.max_minutes and dish.working_time and dish.working_time > self.max_minutes:
+            return False
+        if self.protein:
+            has = dish.nutrition is not None and dish.nutrition.protein_rich
+            if not has:
+                return False
+        needle = self.q.strip().lower()
+        if needle and needle not in dish.text:
+            return False
+        return True
+
+
+def filters_from(data) -> Filters:
+    """Read the four switches out of a query dict or a JSON body."""
+    def flag(name):
+        value = data.get(name)
+        if isinstance(value, bool):
+            return value
+        return str(value or "").strip().lower() in {"1", "true", "ja", "on", "yes"}
+
+    minutes = str(data.get("max") or "").strip()
+    return Filters(protein=flag("protein"), veg=flag("veg"),
+                   max_minutes=int(minutes) if minutes.isdigit() and int(minutes) > 0 else None,
+                   q=str(data.get("q") or ""))
+
+
+def _unit_grams(amount, unit, food_id, conversions: dict) -> float | None:
+    """Ingredient amount in grams, or None when the unit has no mass behind it."""
+    if amount is None:
+        return None
+    name = getattr(unit, "name", "") or ""
+    mass = MASS_IN_GRAMS.get(name, CUSTOMARY_GRAMS.get(name))
+    if mass is not None:
+        return float(amount) * mass
+    if unit is None:
+        return None
+    for key in ((unit.pk, food_id), (unit.pk, None)):
+        found = conversions.get(key)
+        if found:
+            base_amount, converted_amount = found
+            if converted_amount:
+                return float(amount) * float(base_amount) / float(converted_amount)
+    return None
+
+
+def _conversions() -> dict:
+    """`(unit, food) -> (base_amount, converted_amount)` in one query."""
+    out: dict = {}
+    for row in UnitConversion.objects.select_related("converted_unit"):
+        if not row.converted_amount or not row.base_amount:
+            continue
+        grams = float(row.base_amount)
+        if (getattr(row.base_unit, "name", "") or "") in ("Kilogramm", "kg", "Liter", "l"):
+            grams *= 1000.0
+        key = (row.converted_unit_id, row.food_id)
+        out.setdefault(key, (grams, float(row.converted_amount)))
+    return out
+
+
+def _nutrition(recipe, conversions: dict) -> Nutrition | None:
+    """Sum the ingredient nutrition per portion. None when nothing could be weighed."""
+    totals = {name: 0.0 for name in NUTRIENT_TYPES}
+    covered = 0
+    total = 0
+    for step in recipe.steps.all():
+        for ingredient in step.ingredients.all():
+            food = ingredient.food
+            if food is None or ingredient.is_header:
+                continue
+            total += 1
+            grams = _unit_grams(ingredient.amount, ingredient.unit, food.pk, conversions)
+            if grams is None:
+                continue
+            # `properties_food_amount` is the weight the food's values refer to (usually 100 g).
+            base = float(getattr(food, "properties_food_amount", None) or 100.0)
+            counted = False
+            for prop in food.properties.all():
+                name = prop.property_type.name if prop.property_type else ""
+                if name in totals and prop.property_amount is not None:
+                    totals[name] += float(prop.property_amount) * grams / base
+                    counted = True
+            if counted:
+                covered += 1
+    if not covered:
+        return None
+    servings = float(recipe.servings or 1) or 1.0
+    return Nutrition(
+        kcal=totals["Kalorien"] / servings, protein=totals["Proteine"] / servings,
+        carbs=totals["Kohlenhydrate"] / servings, fat=totals["Fett"] / servings,
+        covered=covered, total=total,
+    )
 
 
 def _axes(names: set[str]) -> tuple[str, ...]:
@@ -179,7 +346,12 @@ def pool(days: list[date], space) -> list[Dish]:
     blocked = _blocked(space, days)
     ratings = _ratings(space)
     last = _last_cooked(space)
-    recipes = Recipe.objects.filter(space=space).prefetch_related("keywords")
+    conversions = _conversions()
+    recipes = (Recipe.objects.filter(space=space)
+               .prefetch_related("keywords",
+                                 "steps__ingredients__unit",
+                                 Prefetch("steps__ingredients__food__properties",
+                                          queryset=Property.objects.select_related("property_type"))))
     if blocked:
         recipes = recipes.exclude(pk__in=blocked)
     dishes: list[Dish] = []
@@ -190,6 +362,7 @@ def pool(days: list[date], space) -> list[Dish]:
             continue
         seasons = tuple(n.split("::")[-1] for n in names if n.startswith("Saison::"))
         rating, count = ratings.get(recipe.pk, (None, 0))
+        leaves_all = {n.split("::")[-1] for n in names}
         dishes.append(Dish(
             recipe_id=recipe.pk,
             name=recipe.name,
@@ -200,11 +373,14 @@ def pool(days: list[date], space) -> list[Dish]:
             last_cooked=last.get(recipe.pk),
             seasons=seasons,
             axes=_axes(names),
+            nutrition=_nutrition(recipe, conversions),
+            vegetarian=bool(leaves_all & VEGETARIAN_LEAVES),
+            text=" ".join([recipe.name.lower(), *sorted(n.lower() for n in names)]),
         ))
     return dishes
 
 
-def score(dish: Dish, day: date) -> float:
+def score(dish: Dish, day: date, filters: "Filters | None" = None) -> float:
     """What makes a dish a good answer for *this* day. Higher is better."""
     total = 1.0
     if dish.rating is not None:
@@ -218,6 +394,10 @@ def score(dish: Dish, day: date) -> float:
             total += 1.0
         elif dish.working_time > LONG_MINUTES:
             total -= 0.8
+    if filters is not None and filters.protein and dish.nutrition is not None:
+        # Only when the box is ticked: otherwise a stir-fry would outrank a
+        # dish this kitchen rated five stars, for a number nobody asked about.
+        total += min(dish.nutrition.protein / 12.0, 2.5)
     if dish.last_cooked is None:
         total += 0.3
     return total
@@ -229,15 +409,41 @@ def _jitter(seed: str, day: date, recipe_id: int) -> float:
     return int.from_bytes(hashlib.sha256(raw).digest()[:4], "big") % 1000 / 1000.0
 
 
+def _pick(ranked: list[Dish], seed: str, day: date, count: int) -> list[Dish]:
+    """`count` dishes out of the shortlist, the best ones likelier than the rest.
+
+    A pure sort made "Neue Vorschläge" a lie: the score spread is about four
+    points and the seed only shifted a dish by up to one, so the same three
+    cards came back every time. The shortlist is already the answer to "what
+    fits this day"; which three of it the household sees is the seed's job.
+    """
+    remaining = list(ranked[:SHORTLIST_PER_DAY])
+    picked: list[Dish] = []
+    while remaining and len(picked) < count:
+        weights = [1.0 / (index + 1.2) for index in range(len(remaining))]
+        roll = int.from_bytes(hashlib.sha256(
+            f"{seed}:{day.isoformat()}:pick{len(picked)}".encode()).digest()[:4], "big") % 10_000 / 10_000.0
+        target, running = roll * sum(weights), 0.0
+        index = len(remaining) - 1
+        for position, weight in enumerate(weights):
+            running += weight
+            if target <= running:
+                index = position
+                break
+        picked.append(remaining.pop(index))
+    return sorted(picked, key=lambda d: score(d, day), reverse=True)
+
+
 def shortlists(dishes: list[Dish], days: list[date], seed: str,
-               taken: set[int] | None = None) -> dict[str, list[Dish]]:
+               taken: set[int] | None = None,
+               filters: "Filters | None" = None) -> dict[str, list[Dish]]:
     """`SHORTLIST_PER_DAY` dishes per day, no dish twice in the same request."""
     taken = set(taken or ())
     out: dict[str, list[Dish]] = {}
     for day in days:
         ranked = sorted(
             (d for d in dishes if d.recipe_id not in taken),
-            key=lambda d: score(d, day) + _jitter(seed, day, d.recipe_id),
+            key=lambda d: score(d, day, filters) + _jitter(seed, day, d.recipe_id),
             reverse=True,
         )
         chosen = ranked[:SHORTLIST_PER_DAY]
@@ -265,7 +471,8 @@ def seeds_for(days: list[date], base: str, overrides: str = "") -> dict[str, str
 
 
 def offers(days: list[date], space, seeds: dict[str, str],
-           exclude: set[int] | None = None) -> dict[str, list[Dish]]:
+           exclude: set[int] | None = None,
+           filters: "Filters | None" = None) -> dict[str, list[Dish]]:
     """Three dishes per day, from the ranking above.
 
     The ranking is the engine, not a fallback. Measured 2026-12-03: asking the
@@ -275,15 +482,54 @@ def offers(days: list[date], space, seeds: dict[str, str],
     pipeline, not on the click that draws three cards.
     """
     dishes = pool(days, space)
+    if filters is not None and filters.active:
+        dishes = [d for d in dishes if filters.matches(d)]
     by_id = {d.recipe_id: d for d in dishes}
     taken = set(exclude or ())
     out: dict[str, list[Dish]] = {}
     for day in days:
         key = day.isoformat()
-        ranked = shortlists(dishes, [day], seeds.get(key, "0"), taken=taken)[key]
-        picked = ranked[:OPTIONS_PER_DAY]
+        ranked = shortlists(dishes, [day], seeds.get(key, "0"), taken=taken,
+                            filters=filters)[key]
+        picked = _pick(ranked, seeds.get(key, "0"), day, OPTIONS_PER_DAY)
         taken.update(d.recipe_id for d in picked)
         out[key] = [d for d in picked if d.recipe_id in by_id]
+    return out
+
+
+def detail(space, recipe_ids: list[int]) -> dict[int, dict]:
+    """What the popup shows: the description, the ingredient list, the yield.
+
+    Fetched for the dozen dishes on screen, never for the pool: the ranking
+    only needs numbers, and a description per card was the one thing that made
+    the first version of this page slow.
+    """
+    if not recipe_ids or space is None:
+        return {}
+    out: dict[int, dict] = {}
+    rows = (Recipe.objects.filter(space=space, pk__in=recipe_ids)
+            .prefetch_related("steps__ingredients__unit", "steps__ingredients__food"))
+    for recipe in rows:
+        ingredients = []
+        for step in recipe.steps.all():
+            for item in step.ingredients.all():
+                if item.is_header:
+                    continue
+                amount = ""
+                if item.amount and item.unit is not None:
+                    amount = f"{item.amount.normalize():f}".rstrip("0").rstrip(".") + " " + item.unit.name
+                elif item.amount:
+                    amount = f"{item.amount.normalize():f}".rstrip("0").rstrip(".")
+                name = item.food.name if item.food else (item.note or item.original_text or "")
+                if not name:
+                    continue
+                ingredients.append({"amount": amount, "name": name,
+                                    "note": item.note if item.food else ""})
+        out[recipe.pk] = {
+            "description": (recipe.description or "").strip(),
+            "servings": recipe.servings or 1,
+            "ingredients": ingredients,
+        }
     return out
 
 

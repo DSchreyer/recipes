@@ -5,17 +5,21 @@ import en from "./locales/en.json";
 import PlanPage from "./pages/PlanPage.vue";
 
 /**
- * Frontend half of the `kitchen` plugin: one sidebar entry.
+ * Frontend half of the `kitchen` plugin.
  *
- * The page itself is Django-rendered at `/api/plugins/kitchen/`, because the
- * ranking runs over the whole recipe library in one queryset and the page needs
- * no client state -- see `docs/superpowers/specs/2026-11-21-kitchen-picker-design.md`
- * in the Atlas repo. So there is no Vue route, no component and no API call
- * here: the entry is an `<a href>`, the same shape Tandoor's own Admin entry
- * uses, and the browser does a normal page load.
+ * Two pieces:
  *
- * `useDjangoUrls()` respects a sub-path install, which a bare
- * `/api/plugins/kitchen/` would not.
+ * - The planner (`pages/PlanPage.vue`) is a real Vue route at `/plan`, listed in
+ *   the sidebar as "Woche planen" (`composables/useNavigation.ts`). It talks to
+ *   `/api/plugins/kitchen/plan-data/`, which answers with a whole screen of
+ *   JSON, so the ranking stays in `recipes/plugins/kitchen/plan.py` and the page
+ *   keeps no state of its own beyond what the URL carries.
+ * - The picker and the cook history are still Django-rendered pages at
+ *   `/api/plugins/kitchen/` and `.../gekocht/`, reached by `<a href>`, the same
+ *   shape Tandoor's own Admin entry uses.
+ *
+ * `useDjangoUrls()` respects a sub-path install, which a bare `/api/...` would
+ * not.
  *
  * `defaultLocale` must be a **promise** -- Tandoor calls `.then()` on it at
  * startup (`vue3/src/i18n.ts`); an object throws "defaultLocale.then is not a
