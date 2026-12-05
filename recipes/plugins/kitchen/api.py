@@ -170,8 +170,20 @@ class PlanDataView(View):
                     try:
                         payload, _warnings = wish.draft(space, request.user, wording)
                         recipe = wish.save(space, payload, request)
-                        dinner = Keyword.objects.filter(space=space, name="Hauptgerichte").first()
-                        if dinner is not None and not recipe.keywords.filter(pk=dinner.pk).exists():
+                        # A wished dish must reach the dinner pool, or the next
+                        # plan cannot offer what the household just invented.
+                        # The leaf lives under `Rezeptkategorie::` in this library
+                        # (a bare "Hauptgerichte" matched nothing and the tag was
+                        # silently skipped).
+                        dinner = None
+                        for name in ("Rezeptkategorie::Hauptgericht", "Hauptgericht", "Hauptgerichte"):
+                            dinner = Keyword.objects.filter(space=space, name=name).first()
+                            if dinner is not None:
+                                break
+                        if dinner is None:
+                            dinner, _ = Keyword.objects.get_or_create(
+                                space=space, name="Rezeptkategorie::Hauptgericht")
+                        if not recipe.keywords.filter(pk=dinner.pk).exists():
                             recipe.keywords.add(dinner)
                         wrote, message = _plan_meal(space, recipe, day[0], request.user, replace)
                         message = f"„{recipe.name}“ neu in der Bibliothek. {message}"
