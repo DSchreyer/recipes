@@ -31,10 +31,6 @@
                         <span class="nut__fdunit">FD</span>
                         <span class="nut__fdscale">Protein je 100 kcal</span>
                     </div>
-                    <p class="nut__totals">
-                        Ganzes Rezept: <strong>{{ dish.nutrition.protein_total }} g Protein</strong>
-                        bei {{ dish.nutrition.kcal_total }} kcal.
-                    </p>
                     <dl class="nut__grid">
                         <div class="nut__cell nut__cell--main">
                             <dt>Kalorien</dt>
@@ -54,10 +50,9 @@
                         </div>
                     </dl>
                     <p class="nut__note">
-                        Aus {{ dish.nutrition.covered }} von {{ dish.nutrition.total }} Zutaten gerechnet
-                        <template v-if="dish.nutrition.covered < dish.nutrition.total">
-                            — der Rest ist ohne Mengenangabe in Gramm.
-                        </template>
+                        Aus {{ dish.nutrition.covered }} von {{ dish.nutrition.total }} Zutaten gerechnet<template
+                        v-if="dish.nutrition.covered < dish.nutrition.total"> — der Rest ist ohne Mengenangabe in Gramm</template>.
+                        Ganzes Rezept: {{ dish.nutrition.protein_total }} g Protein bei {{ dish.nutrition.kcal_total }} kcal.
                     </p>
                 </section>
 
@@ -226,19 +221,6 @@ const close = () => emit("close")
     color: rgba(var(--v-theme-on-surface), 0.6);
 }
 
-.nut__totals {
-    margin: 0.1rem 0 0.55rem;
-    padding-bottom: 0.5rem;
-    border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.12);
-    font-size: 0.72rem;
-    color: rgba(var(--v-theme-on-surface), 0.6);
-    font-variant-numeric: tabular-nums;
-}
-
-.nut__totals strong {
-    color: rgb(var(--v-theme-on-surface));
-}
-
 .nut__grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -280,7 +262,9 @@ const close = () => emit("close")
 .nut__note {
     margin: 0.45rem 0 0;
     font-size: 0.66rem;
+    line-height: 1.45;
     color: rgba(var(--v-theme-on-surface), 0.5);
+    font-variant-numeric: tabular-nums;
 }
 
 .pop__text {
@@ -389,19 +373,6 @@ const close = () => emit("close")
     margin-left: 0.35rem;
     font-size: 0.72rem;
     color: rgba(var(--v-theme-on-surface), 0.6);
-}
-
-.nut__totals {
-    margin: 0.1rem 0 0.55rem;
-    padding-bottom: 0.5rem;
-    border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.12);
-    font-size: 0.72rem;
-    color: rgba(var(--v-theme-on-surface), 0.6);
-    font-variant-numeric: tabular-nums;
-}
-
-.nut__totals strong {
-    color: rgb(var(--v-theme-on-surface));
 }
 
 .nut__grid {
