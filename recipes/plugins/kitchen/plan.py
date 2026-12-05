@@ -59,10 +59,19 @@ AXIS_PREFIXES = ("Beilage::", "Hauptzutat::", "Herkunft::", "Aufwand::", "Saison
 # Zimtschnecke and a plain "Kartoffeln" next to a Bœuf Bourguignon, so the pool is
 # restricted to types that can carry a meal. A recipe filed nowhere is left out
 # too: it is already invisible in every book.
-DINNER_TYPES = frozenset({
-    "Hauptgerichte", "Nudelgerichte", "Pfannengerichte", "Eintopf", "Suppen",
-    "Curry", "Auflauf & Ofengericht", "One-Pot-Gerichte", "Salate",
-    "Burger, Sandwiches & Wraps",
+# The leaf is the stable half of a type keyword; the prefix moved once already.
+# Dishes are filed under `Rezeptkategorie::Hauptgericht` / `::Pfannengericht` /
+# `::Nudelgericht` (singular leaves), the meal slot under `Mahlzeit::`, and the
+# old `Rezepttyp::` tree still holds 62 reference pages. Matching `Rezepttyp::`
+# alone left a pool of four dishes out of 279 on 2026-12-04, because every real
+# dinner had been refiled under `Rezeptkategorie` and looked like "not a dinner".
+TYPE_PREFIXES = ("Rezepttyp::", "Rezeptkategorie::", "Mahlzeit::", "Kategorie::")
+DINNER_LEAVES = frozenset({
+    "Hauptgericht", "Hauptgerichte", "Pfannengericht", "Pfannengerichte",
+    "Nudelgericht", "Nudelgerichte", "Curry", "Suppe", "Suppen", "Auflauf",
+    "Auflauf & Ofengericht", "Salat", "Salate", "Eintopf", "Eintopfgerichte",
+    "Fingerfood", "One-Pot", "One-Pot-Gerichte", "Sandwich und Wrap",
+    "Burger, Sandwiches & Wraps", "Grillgericht", "Pizza und Flammkuchen", "Tarte",
 })
 
 
@@ -176,8 +185,8 @@ def pool(days: list[date], space) -> list[Dish]:
     dishes: list[Dish] = []
     for recipe in recipes:
         names = {k.name for k in recipe.keywords.all()}
-        types = {n.split("::")[-1] for n in names if n.startswith("Rezepttyp::")}
-        if not types & DINNER_TYPES or "Grundlagen" in types:
+        leaves = {n.split("::")[-1] for n in names if n.startswith(TYPE_PREFIXES)}
+        if not leaves & DINNER_LEAVES:
             continue
         seasons = tuple(n.split("::")[-1] for n in names if n.startswith("Saison::"))
         rating, count = ratings.get(recipe.pk, (None, 0))
