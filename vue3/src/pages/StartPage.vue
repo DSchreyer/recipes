@@ -491,6 +491,11 @@ onUnmounted(() => {
     .today__h2 {
         flex-wrap: wrap;
     }
+
+    /* both rows then start at the same edge: label + count, the control under them */
+    .today__scope {
+        margin-left: 0;
+    }
 }
 
 .today__more {
