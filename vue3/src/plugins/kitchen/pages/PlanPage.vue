@@ -111,22 +111,32 @@
 
                 <dish-cards v-else :day="day" :busy="busy" @lock="lock"></dish-cards>
 
-                <!-- the library has nothing: one sentence becomes a recipe -->
-                <div v-if="!day.planned" class="wish">
-                    <v-btn variant="text" size="small" prepend-icon="fa-solid fa-feather" color="primary"
-                           @click="wishOpen[day.iso] = !wishOpen[day.iso]">
-                        Fehlt eins? Dann schreib es hin
+                <!-- one sentence becomes a recipe, for this day -->
+                <form class="wish" @submit.prevent="sendWish(day.iso, !!day.planned)">
+                    <v-text-field
+                        v-model="wishText[day.iso]"
+                        class="wish__field"
+                        density="compact"
+                        variant="outlined"
+                        hide-details
+                        prepend-inner-icon="fa-solid fa-wand-magic-sparkles"
+                        :disabled="busy === 'wish-' + day.iso"
+                        :placeholder="day.planned
+                            ? 'Stattdessen etwas anderes — z. B. Kürbissuppe mit Kürbiskernen, 30 Minuten'
+                            : 'Eigenes Rezept — z. B. Linsen-Dal mit Spinat, 30 Minuten'"
+                    ></v-text-field>
+                    <v-btn type="submit" color="primary" size="small"
+                           :variant="day.planned ? 'tonal' : 'flat'"
+                           :loading="busy === 'wish-' + day.iso"
+                           :disabled="!wishText[day.iso]">
+                        {{ day.planned ? 'Ersetzen' : 'Schreiben' }}
                     </v-btn>
-                    <div v-if="wishOpen[day.iso]" class="wish__form">
-                        <v-text-field v-model="wishText[day.iso]" density="compact" variant="outlined" hide-details
-                                      placeholder="Linsen-Dal mit Spinat, 30 Minuten"
-                                      @keydown.enter.prevent="sendWish(day.iso)"></v-text-field>
-                        <v-btn color="primary" size="small" :loading="busy === 'wish-' + day.iso"
-                               :disabled="!wishText[day.iso]" @click="sendWish(day.iso)">Rezept schreiben
-                        </v-btn>
-                        <span class="wish__hint">Dauert etwa eine halbe Minute.</span>
-                    </div>
-                </div>
+                    <span class="wish__hint">
+                        {{ busy === 'wish-' + day.iso
+                            ? 'Die Küche schreibt. Bis zu einer Minute.'
+                            : 'Erst wird die Bibliothek durchsucht, dann geschrieben.' }}
+                    </span>
+                </form>
             </section>
         </template>
     </v-container>
@@ -194,7 +204,6 @@ const router = useRouter()
 const state = ref<PlanState | null>(null)
 const busy = ref<string>("")
 const message = ref<string>("")
-const wishOpen = reactive<Record<string, boolean>>({})
 const wishText = reactive<Record<string, string>>({})
 
 const offers = computed(() => state.value?.days.reduce((n, d) => n + d.dishes.length, 0) ?? 0)
@@ -292,16 +301,23 @@ function unplan(iso: string) {
     send({action: "unplan", days: selected(), seed: state.value?.seed ?? "", re: state.value?.re ?? "", day: iso}, `unplan-${iso}`)
 }
 
-function sendWish(iso: string) {
+/**
+ * The one request the ranking cannot answer: a dish the library does not have.
+ * The backend looks for a name match first (one hit plans it, several are
+ * listed, none calls the model), so a wish costs a second and not a minute
+ * unless it has to write something new.
+ *
+ * `replace` is set when a dish already stands on that day: then the household
+ * asked for a different dinner, not for a second one.
+ */
+async function sendWish(iso: string, replace: boolean) {
     const text = (wishText[iso] ?? "").trim()
     if (!text) return
-    send({
+    await send({
         action: "wish", days: selected(), seed: state.value?.seed ?? "", re: state.value?.re ?? "",
-        day: iso, text,
-    }, `wish-${iso}`).then(() => {
-        wishOpen[iso] = false
-        wishText[iso] = ""
-    })
+        day: iso, text, replace,
+    }, `wish-${iso}`)
+    wishText[iso] = ""
 }
 
 onMounted(async () => {
@@ -533,20 +549,16 @@ onMounted(async () => {
 /* ── wish ──────────────────────────────────────────────────────────── */
 
 .wish {
-    margin-top: 0.6rem;
-}
-
-.wish__form {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
-    margin-top: 0.4rem;
+    margin-top: 0.75rem;
 }
 
-.wish__form .v-text-field {
-    flex: 1 1 16rem;
-    max-width: 28rem;
+.wish__field {
+    flex: 1 1 18rem;
+    max-width: 34rem;
 }
 
 .wish__hint {

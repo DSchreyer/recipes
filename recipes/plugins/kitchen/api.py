@@ -157,8 +157,9 @@ class PlanDataView(View):
                 guess = wording.split(",")[0].strip()
                 existing = (plan.Recipe.objects.filter(space=space, name__icontains=guess)
                             if len(guess) >= 4 else plan.Recipe.objects.none())
+                replace = bool(body.get("replace"))
                 if existing.count() == 1:
-                    wrote, message = _plan_meal(space, existing.first(), day[0], request.user)
+                    wrote, message = _plan_meal(space, existing.first(), day[0], request.user, replace)
                     message = f"„{existing.first().name}“ stand schon in der Bibliothek. {message}"
                 elif existing.count() > 1:
                     ok = False
@@ -172,7 +173,7 @@ class PlanDataView(View):
                         dinner = Keyword.objects.filter(space=space, name="Hauptgerichte").first()
                         if dinner is not None and not recipe.keywords.filter(pk=dinner.pk).exists():
                             recipe.keywords.add(dinner)
-                        wrote, message = _plan_meal(space, recipe, day[0], request.user)
+                        wrote, message = _plan_meal(space, recipe, day[0], request.user, replace)
                         message = f"„{recipe.name}“ neu in der Bibliothek. {message}"
                     except wish.WishError as exc:
                         ok, message = False, str(exc)

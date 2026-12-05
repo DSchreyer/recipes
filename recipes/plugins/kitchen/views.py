@@ -1014,17 +1014,22 @@ def _noon(day: date, meal_type) -> datetime:
     return timezone.make_aware(datetime.combine(day, clock))
 
 
-def _plan_meal(space, recipe, day: date, user) -> tuple[bool, str]:
+def _plan_meal(space, recipe, day: date, user, replace: bool = False) -> tuple[bool, str]:
     """Put `recipe` on `day`. Returns (written, message).
 
-    A day that already carries an entry is left alone: seven cards on one day
-    would otherwise silently replace the dinner someone typed by hand.
+    A day that already carries an entry is left alone: a tap on a card must not
+    silently replace the dinner someone typed by hand. `replace=True` is the
+    one caller that means it — swapping a dish the household already sees, or
+    asking the kitchen to write a different recipe for that day.
     """
     meal_type = plan.evening(space)
     if meal_type is None:
         return False, "Keine Mahlzeit „Abendessen“ angelegt."
-    if MealPlan.objects.filter(space=space, meal_type=meal_type, from_date__date=day).exists():
+    there = MealPlan.objects.filter(space=space, meal_type=meal_type, from_date__date=day)
+    if there.exists() and not replace:
         return False, f"„{plan.day_label(day)}“ hat schon einen Eintrag."
+    if replace:
+        there.delete()
     when = _noon(day, meal_type)
     MealPlan.objects.create(
         recipe=recipe, servings=2, created_by=user,
