@@ -17,8 +17,9 @@ export function useNavigation() {
             {component: VListItem, prependIcon: '$search', title: t('Search'), to: {name: 'SearchPage', params: {}}},
             {component: VListItem, prependIcon: '$mealplan', title: t('Meal_Plan'), to: {name: 'MealPlanPage', params: {}}},
             // The kitchen plugin's own planner: tick the days, three dishes for each.
+            // A router entry, not an href: it is a Vue page inside the app now.
             {component: VListItem, prependIcon: 'fa-solid fa-clipboard-list', title: 'Woche planen',
-             href: useDjangoUrls().getDjangoUrl('api/plugins/kitchen/plan')},
+             to: {name: 'KitchenPlanPage', params: {}}},
             {component: VListItem, prependIcon: '$shopping', title: t('Shopping'), to: {name: 'ShoppingListPage', params: {}}},
             {component: VListItem, prependIcon: 'fas fa-globe', title: t('Import'), to: {name: 'RecipeImportPage', params: {}}},
             {component: VListItem, prependIcon: '$pantry', title: t('Pantry'), to: {name: 'PantryPage', params: {}}},
@@ -42,7 +43,7 @@ export function useNavigation() {
     function getBottomNavigation() {
         let navigation = [
             {component: VListItem, prependIcon: 'fa-solid fa-clipboard-list', title: 'Woche planen',
-             href: useDjangoUrls().getDjangoUrl('api/plugins/kitchen/plan')},
+             to: {name: 'KitchenPlanPage', params: {}}},
             {component: VListItem, prependIcon: 'fa-solid fa-sliders', title: t('Settings'), to: {name: 'SettingsPage', params: {}}},
             {component: VListItem, prependIcon: 'fas fa-globe', title: t('Import'), to: {name: 'RecipeImportPage', params: {}}},
             {component: VListItem, prependIcon: 'fa-solid fa-folder-tree', title: t('Database'), to: {name: 'DatabasePage', params: {}}},

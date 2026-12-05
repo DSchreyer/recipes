@@ -2,6 +2,7 @@ import type {TandoorPlugin} from "@/types/Plugins.ts";
 import {VListItem} from "vuetify/components";
 import {useDjangoUrls} from "@/composables/useDjangoUrls.ts";
 import en from "./locales/en.json";
+import PlanPage from "./pages/PlanPage.vue";
 
 /**
  * Frontend half of the `kitchen` plugin: one sidebar entry.
@@ -25,7 +26,12 @@ export const plugin: TandoorPlugin = {
     basePath: 'kitchen',
     defaultLocale: Promise.resolve(en),
     localeFiles: import.meta.glob('./locales/*.json'),
-    routes: [],
+    // The planner is a Vue page now, not a link out to the Django template:
+    // leaving the app for a page with Tandoor's template chrome was the reason
+    // the household never opened it.
+    routes: [
+        {path: '/plan', component: PlanPage, name: 'KitchenPlanPage', meta: {title: 'Planen'}},
+    ],
     navigationDrawer: [
         {
             component: VListItem,
