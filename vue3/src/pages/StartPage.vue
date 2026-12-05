@@ -234,9 +234,11 @@ function loadAdded() {
         added.value = added.value.concat(rows.filter((recipe) => !seen.has(recipe.id)))
         addedPage.value = page
         addedTotal.value = r.count ?? added.value.length
-        // `next` is the server's own answer to "is there another page": a page
-        // shorter than the size proves nothing while the server caps at 100.
-        addedDone.value = !r.next || rows.length === 0
+        // The generated client turns a null `next` into `undefined`, so `!r.next`
+        // reads "no more" on the very first page. The count is the honest
+        // answer; a page shorter than 24 is the end because the server caps at
+        // 100 and every page here asks for 24.
+        addedDone.value = added.value.length >= r.count || rows.length < ADDED_PAGE_SIZE
     }).catch(() => {
         // A failed page is not the end of the library, but there is nothing
         // more to ask for until the reader reloads.
