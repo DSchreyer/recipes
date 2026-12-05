@@ -1,0 +1,163 @@
+"""The plan page as JSON, for the Atlas site.
+
+The Django page at ``/api/plugins/kitchen/plan/`` renders inside Tandoor's own
+chrome, which is not where the household reads the kitchen. The Atlas site is
+server-rendered and already behind the tailnet login, so it asks here instead:
+the same four actions (lock, reroll, shopping, wish) and the same ranking, once,
+in ``plan.py``. This module translates, it does not decide.
+"""
+from __future__ import annotations
+
+import json
+from datetime import date
+
+from django.http import JsonResponse
+from django.utils.decorators import method_decorator
+from django.views import View
+from django.views.decorators.csrf import csrf_exempt
+
+from cookbook.models import Keyword
+
+from . import plan, wish
+from .views import PLAN_DEFAULT_DAYS, _active_space, _dish_rows, _plan_meal, _presets
+
+
+def _state(request, days, seed: str, overrides: str) -> dict:
+    """Everything one screen needs: the days, their dishes, what stands on them."""
+    space = _active_space(request.user)
+    standing = plan.planned(space, days) if space else {}
+    picks: dict = {}
+    if seed and space is not None:
+        exclude = {v["recipe_id"] for v in standing.values() if v.get("recipe_id")}
+        picks = plan.offers(days, space, plan.seeds_for(days, seed, overrides), exclude)
+    rows = []
+    for day in days:
+        iso = day.isoformat()
+        found = standing.get(iso)
+        rows.append({
+            "iso": iso,
+            "label": plan.day_label(day),
+            "weekday": day.strftime("%A"),
+            "planned": ({"title": found.get("title"), "recipe_id": found.get("recipe_id"),
+                         "servings": found.get("servings")} if found else None),
+            "dishes": [{"id": d["recipe_id"], "name": d["name"], "image": d["image_url"],
+                        "axes": list(d["axes"]), "minutes": d["minutes"]}
+                       for d in _dish_rows([dish.recipe_id for dish in picks.get(iso, [])], space)],
+        })
+    return {
+        "days": rows,
+        "count": len(rows),
+        "presets": [{"label": p["label"], "days": [d.isoformat() for d in plan.parse_days(p["csv"])]}
+                    for p in _presets(seed, overrides)],
+        "picker": [{"iso": d.isoformat(), "label": plan.day_label(d), "on": d in days}
+                   for d in plan.horizon()],
+        "seed": seed,
+        "re": overrides,
+        "needs_seed": not seed,
+    }
+
+
+def _days(request) -> list[date]:
+    raw = ",".join(request.GET.getlist("days")) or request.GET.get("days", "")
+    return plan.parse_days(raw) or plan.next_days(PLAN_DEFAULT_DAYS)
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class PlanDataView(View):
+    """GET reads the screen, POST takes one action and answers with the new one."""
+
+    def get(self, request):
+        if not request.user.is_authenticated:
+            return JsonResponse({"ok": False, "message": "Nicht angemeldet."}, status=403)
+        days = _days(request)
+        return JsonResponse(_state(request, days, request.GET.get("seed", "").strip(),
+                                   request.GET.get("re", "").strip()))
+
+    def post(self, request):
+        if not request.user.is_authenticated:
+            return JsonResponse({"ok": False, "message": "Nicht angemeldet."}, status=403)
+        try:
+            body = json.loads(request.body or b"{}")
+        except ValueError:
+            return JsonResponse({"ok": False, "message": "Kein JSON."}, status=400)
+
+        days = plan.parse_days(",".join(body.get("days") or [])) or plan.next_days(PLAN_DEFAULT_DAYS)
+        seed = str(body.get("seed") or "").strip()
+        overrides = str(body.get("re") or "").strip()
+        action = body.get("action")
+        space = _active_space(request.user)
+        message, ok = "", True
+
+        if action == "reroll":
+            day = plan.parse_days(str(body.get("day") or ""))
+            if day:
+                # One day rerolls, the rest keep their cards: the shuffle hashes
+                # the seed *and* the date, so a per-day seed touches one day only.
+                overrides = f"{overrides},{day[0].isoformat()}:{plan.new_seed()}".strip(",")
+                message = "Neue Vorschläge für diesen Tag."
+            if not seed:
+                seed = plan.new_seed()
+
+        elif action == "roll":
+            seed = plan.new_seed()
+            overrides = ""
+            message = "Neu vorgeschlagen."
+
+        elif action == "lock":
+            day = plan.parse_days(str(body.get("day") or ""))
+            recipe_id = str(body.get("recipe") or "")
+            if not day or not recipe_id.isdigit() or space is None:
+                ok, message = False, "Tag oder Gericht fehlt."
+            else:
+                recipe = plan.Recipe.objects.filter(pk=recipe_id, space=space).first()
+                if recipe is None:
+                    ok, message = False, "Gericht nicht gefunden."
+                else:
+                    wrote, message = _plan_meal(space, recipe, day[0], request.user)
+
+        elif action == "shopping":
+            if space is None or not days:
+                ok, message = False, "Keine Tage gewählt."
+            else:
+                entries = (plan.MealPlan.objects.filter(space=space, from_date__date__in=days)
+                           .exclude(recipe__isnull=True).select_related("recipe"))
+                added = plan.push_shopping(space, request.user, entries)
+                message = (f"Einkaufsliste: {added} Gericht(e) übernommen." if added
+                           else "Nichts zu übernehmen — alles steht schon auf der Liste.")
+
+        elif action == "wish":
+            day = plan.parse_days(str(body.get("day") or ""))
+            wording = str(body.get("text") or "").strip()
+            if space is None or not day:
+                ok, message = False, "Tag fehlt."
+            elif not wording:
+                ok, message = False, "Ein Satz fehlt noch."
+            else:
+                guess = wording.split(",")[0].strip()
+                existing = (plan.Recipe.objects.filter(space=space, name__icontains=guess)
+                            if len(guess) >= 4 else plan.Recipe.objects.none())
+                if existing.count() == 1:
+                    wrote, message = _plan_meal(space, existing.first(), day[0], request.user)
+                    message = f"„{existing.first().name}“ stand schon in der Bibliothek. {message}"
+                elif existing.count() > 1:
+                    ok = False
+                    message = ("Mehrere Gerichte passen: "
+                               + ", ".join(existing.order_by("name").values_list("name", flat=True)[:4])
+                               + ". Genauer beschreiben.")
+                else:
+                    try:
+                        payload, _warnings = wish.draft(space, request.user, wording)
+                        recipe = wish.save(space, payload, request)
+                        dinner = Keyword.objects.filter(space=space, name="Hauptgerichte").first()
+                        if dinner is not None and not recipe.keywords.filter(pk=dinner.pk).exists():
+                            recipe.keywords.add(dinner)
+                        wrote, message = _plan_meal(space, recipe, day[0], request.user)
+                        message = f"„{recipe.name}“ neu in der Bibliothek. {message}"
+                    except wish.WishError as exc:
+                        ok, message = False, str(exc)
+        else:
+            ok, message = False, f"Unbekannte Aktion: {action}"
+
+        state = _state(request, days, seed, overrides)
+        state.update({"ok": ok, "message": message})
+        return JsonResponse(state)
