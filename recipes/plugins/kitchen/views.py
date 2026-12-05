@@ -1035,7 +1035,7 @@ def _plan_meal(space, recipe, day: date, user, replace: bool = False) -> tuple[b
         recipe=recipe, servings=2, created_by=user,
         meal_type=meal_type, from_date=when, to_date=when, space=space,
     )
-    return True, f"„{recipe.name}“ steht am {plan.day_label(day)}."
+    return True, f"„{recipe.name}“ steht am {plan.day_label(day).rstrip('.')}."
 
 
 class PlanView(TemplateView):
