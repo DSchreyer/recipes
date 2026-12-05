@@ -45,6 +45,29 @@
             </div>
         </section>
 
+
+        <section v-if="cooked.length" class="today__section">
+            <h2 class="today__h2">Zuletzt gekocht</h2>
+            <div class="today__grid">
+                <book-recipe-tile v-for="recipe in cooked" :key="recipe.id" :recipe="recipe"
+                                  :meta="lastCookedLabel(recipe)"></book-recipe-tile>
+            </div>
+        </section>
+
+        <section v-if="upcomingPlan.length" class="today__section">
+            <h2 class="today__h2">Die nächsten Tage</h2>
+            <div class="soon">
+                <div v-for="day in upcomingPlan" :key="day.key" class="soon__day">
+                    <div class="soon__label">{{ day.label }}</div>
+                    <div class="soon__entries">
+                        <span v-for="entry in day.entries" :key="entry.id" class="soon__entry" @click="openPlan(entry)">
+                            {{ planName(entry) }}
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <section class="today__section">
             <h2 class="today__h2">
                 Vorschläge
@@ -77,28 +100,6 @@
                            prepend-icon="fa-solid fa-dice" :to="{name: 'SearchPage', query: {sortOrder: 'random'}}">
                         Überrasch mich
                     </v-btn>
-                </div>
-            </div>
-        </section>
-
-        <section v-if="cooked.length" class="today__section">
-            <h2 class="today__h2">Zuletzt gekocht</h2>
-            <div class="today__grid">
-                <book-recipe-tile v-for="recipe in cooked" :key="recipe.id" :recipe="recipe"
-                                  :meta="lastCookedLabel(recipe)"></book-recipe-tile>
-            </div>
-        </section>
-
-        <section v-if="upcomingPlan.length" class="today__section">
-            <h2 class="today__h2">Die nächsten Tage</h2>
-            <div class="soon">
-                <div v-for="day in upcomingPlan" :key="day.key" class="soon__day">
-                    <div class="soon__label">{{ day.label }}</div>
-                    <div class="soon__entries">
-                        <span v-for="entry in day.entries" :key="entry.id" class="soon__entry" @click="openPlan(entry)">
-                            {{ planName(entry) }}
-                        </span>
-                    </div>
                 </div>
             </div>
         </section>
