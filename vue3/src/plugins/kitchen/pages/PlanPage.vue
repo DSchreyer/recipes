@@ -60,6 +60,10 @@
                        :aria-pressed="filters.veg"
                        @click="setFilter('veg', !filters.veg)">Vegetarisch</v-btn>
 
+                <span v-if="state.pool" class="pre__count" :class="{'pre__count--none': !state.pool.matched}">
+                    {{ state.pool.matched }} von {{ state.pool.total }} Gerichten
+                </span>
+
                 <span class="pre__sep"></span>
 
                 <span class="pre__sub">Zeit</span>
@@ -74,9 +78,6 @@
                               flat hide-details clearable prepend-inner-icon="fa-solid fa-magnifying-glass"
                               placeholder="Gericht oder Zutat" @update:model-value="queueSearch"/>
 
-                <span v-if="state.pool" class="pre__count" :class="{'pre__count--none': !state.pool.matched}">
-                    {{ state.pool.matched }} von {{ state.pool.total }} Gerichten
-                </span>
                 <v-btn v-if="hasFilters" class="pre__reset" variant="text" size="small"
                        prepend-icon="fa-solid fa-xmark" @click="resetFilters">Zurücksetzen
                 </v-btn>
@@ -621,10 +622,25 @@ onMounted(async () => {
     color: rgba(var(--v-theme-on-surface), 0.5);
 }
 
+/* Same language as the two switches: the chosen option is a soft primary
+   fill, the others are plain text on a neutral track. */
 .seg {
-    background: rgba(var(--v-theme-on-surface), 0.06);
+    background: rgba(var(--v-theme-on-surface), 0.05);
     border-radius: 999px;
     padding: 2px;
+    gap: 2px;
+}
+
+.seg .v-btn {
+    background: transparent !important;
+    color: rgba(var(--v-theme-on-surface), 0.72) !important;
+    box-shadow: none !important;
+}
+
+.seg .v-btn--active {
+    background: rgba(var(--v-theme-primary), 0.14) !important;
+    color: rgb(var(--v-theme-primary)) !important;
+    font-weight: 500;
 }
 
 .seg .v-btn {
@@ -648,10 +664,9 @@ onMounted(async () => {
 }
 
 .pre__count {
-    margin-left: auto;
-    font-size: 0.7rem;
+    font-size: 0.74rem;
     font-variant-numeric: tabular-nums;
-    color: rgba(var(--v-theme-on-surface), 0.55);
+    color: rgba(var(--v-theme-on-surface), 0.7);
     white-space: nowrap;
 }
 
@@ -660,6 +675,7 @@ onMounted(async () => {
 }
 
 .pre__reset {
+    margin-left: auto;
     text-transform: none;
     letter-spacing: 0;
     font-size: 0.76rem;

@@ -20,7 +20,8 @@
                     </p>
                     <!-- The numbers the household actually weighs a dinner by. -->
                     <p v-if="dish.nutrition" class="dish__nut">
-                        <span class="dish__fd" :class="{'dish__fd--high': dish.nutrition.fd >= 7}">
+                        <span class="dish__fd" :class="{'dish__fd--high': dish.nutrition.fd >= 7}"
+                              title="FD: Gramm Protein je 100 kcal">
                             FD {{ de(dish.nutrition.fd) }}
                         </span>
                         <span class="dish__kcal">{{ dish.nutrition.kcal }} kcal</span>
