@@ -20,6 +20,9 @@
                     </p>
                     <!-- The numbers the household actually weighs a dinner by. -->
                     <p v-if="dish.nutrition" class="dish__nut">
+                        <span class="dish__fd" :class="{'dish__fd--high': dish.nutrition.fd >= 7}">
+                            FD {{ de(dish.nutrition.fd) }}
+                        </span>
                         <span class="dish__kcal">{{ dish.nutrition.kcal }} kcal</span>
                         <span class="dish__prot" :class="{'dish__prot--rich': dish.nutrition.protein_rich}">
                             {{ grams(dish.nutrition.protein) }} Protein
@@ -46,6 +49,9 @@ export interface Nutrition {
     covered: number
     total: number
     protein_rich: boolean
+    fd: number
+    kcal_total: number
+    protein_total: number
 }
 
 export interface DishRow {
@@ -59,6 +65,7 @@ export interface DishRow {
     description?: string
     servings?: number | null
     ingredients?: { amount: string, name: string, note?: string }[]
+    steps?: { text: string, header: string }[]
 }
 
 defineProps<{
@@ -76,6 +83,8 @@ const {getDjangoUrl} = useDjangoUrls()
 const img = (path: string) => getDjangoUrl(path.replace(/^\//, ""), false)
 // "42,0 g" is a tabular column; "42 g" is a sentence. Nobody needs the tenth.
 const grams = (value: number) => `${Math.round(value)} g`
+// German writes 4,7 — the app speaks German everywhere else.
+const de = (value: number) => String(value).replace(".", ",")
 </script>
 
 <style scoped>
@@ -216,6 +225,18 @@ const grams = (value: number) => `${Math.round(value)} g`
 
 .dish__prot {
     color: rgb(var(--v-theme-primary));
+}
+
+/* The household's own unit: protein against kcal, so a small plate and a big
+   one sit on the same scale. */
+.dish__fd {
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+.dish__fd--high {
+    color: rgb(var(--v-theme-primary));
+    font-weight: 700;
 }
 
 /* 25 g and up is a third of the day: that one is worth saying out loud. */

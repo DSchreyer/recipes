@@ -26,6 +26,15 @@
                 <!-- Numbers first: they are the reason the popup exists. -->
                 <section v-if="dish.nutrition" class="nut">
                     <p class="nut__head">Nährwerte je Portion</p>
+                    <div class="nut__fd">
+                        <span class="nut__fdval">{{ de(dish.nutrition.fd) }}</span>
+                        <span class="nut__fdunit">FD</span>
+                        <span class="nut__fdhint">
+                            Gramm Protein je 100 kcal —
+                            <strong>{{ dish.nutrition.protein_total }} g Protein</strong>
+                            im ganzen Rezept ({{ dish.nutrition.kcal_total }} kcal).
+                        </span>
+                    </div>
                     <dl class="nut__grid">
                         <div class="nut__cell nut__cell--main">
                             <dt>Kalorien</dt>
@@ -64,6 +73,16 @@
                         </li>
                     </ul>
                 </section>
+
+                <section v-if="dish.steps && dish.steps.length" class="steps">
+                    <p class="ing__head">Zubereitung</p>
+                    <ol class="steps__list">
+                        <li v-for="(step, index) in dish.steps" :key="index">
+                            <p v-if="step.header" class="steps__header">{{ step.header }}</p>
+                            <p class="steps__text">{{ step.text }}</p>
+                        </li>
+                    </ol>
+                </section>
             </v-card-text>
 
             <v-card-actions class="pop__actions">
@@ -99,6 +118,7 @@ const emit = defineEmits<{
 const {getDjangoUrl} = useDjangoUrls()
 const img = (path: string) => getDjangoUrl(path.replace(/^\//, ""), false)
 const grams = (value: number) => `${Math.round(value)}`
+const de = (value: number) => String(value).replace(".", ",")
 const close = () => emit("close")
 </script>
 
@@ -171,6 +191,44 @@ const close = () => emit("close")
     letter-spacing: 0.12em;
     text-transform: uppercase;
     color: rgba(var(--v-theme-on-surface), 0.55);
+}
+
+.nut__fd {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.4rem;
+    margin: 0 0 0.55rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+}
+
+.nut__fdval {
+    font-size: 1.6rem;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: rgb(var(--v-theme-primary));
+}
+
+.nut__fdunit {
+    font-size: 0.7rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: rgb(var(--v-theme-primary));
+    font-weight: 600;
+}
+
+.nut__fdhint {
+    flex: 1 1 14rem;
+    font-size: 0.7rem;
+    line-height: 1.35;
+    color: rgba(var(--v-theme-on-surface), 0.6);
+}
+
+.nut__fdhint strong {
+    color: rgb(var(--v-theme-on-surface));
+    font-variant-numeric: tabular-nums;
 }
 
 .nut__grid {
@@ -251,12 +309,90 @@ const close = () => emit("close")
     font-variant-numeric: tabular-nums;
 }
 
+.steps__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.steps__list > li {
+    counter-increment: step;
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    gap: 0.5rem;
+}
+
+.steps__list > li::before {
+    content: counter(step);
+    font-size: 0.7rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: rgb(var(--v-theme-primary));
+    padding-top: 0.12rem;
+}
+
+.steps__header {
+    margin: 0 0 0.1rem;
+    font-size: 0.62rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: rgba(var(--v-theme-on-surface), 0.55);
+}
+
+.steps__text {
+    margin: 0;
+    font-size: 0.84rem;
+    line-height: 1.5;
+}
+
 .pop__actions {
     padding: 0.25rem 0.9rem 0.75rem;
 }
 
 @media (max-width: 560px) {
-    .nut__grid {
+    .nut__fd {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.4rem;
+    margin: 0 0 0.55rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+}
+
+.nut__fdval {
+    font-size: 1.6rem;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: rgb(var(--v-theme-primary));
+}
+
+.nut__fdunit {
+    font-size: 0.7rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: rgb(var(--v-theme-primary));
+    font-weight: 600;
+}
+
+.nut__fdhint {
+    flex: 1 1 14rem;
+    font-size: 0.7rem;
+    line-height: 1.35;
+    color: rgba(var(--v-theme-on-surface), 0.6);
+}
+
+.nut__fdhint strong {
+    color: rgb(var(--v-theme-on-surface));
+    font-variant-numeric: tabular-nums;
+}
+
+.nut__grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 

@@ -24,6 +24,7 @@ belongs to the import pipeline, not to the click that draws three cards.
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -171,17 +172,32 @@ class Nutrition:
     fat: float
     covered: int
     total: int
+    kcal_all: float = 0.0
+    protein_all: float = 0.0
 
     @property
     def protein_rich(self) -> bool:
         return self.protein >= PROTEIN_RICH_G
+
+    @property
+    def fd(self) -> float:
+        """The Franzi-Dani unit: grams of protein per 100 kcal.
+
+        Raw grams compare a starter with a roast; calories per gram compare a
+        salad with a sauce. The number the household actually argues about is
+        "does this keep us full without costing the day's energy" — and that is
+        protein against kcal, normalised so a big plate and a small plate are
+        the same axis. FD 7 means seven grams of protein for every 100 kcal.
+        """
+        return 100.0 * self.protein / self.kcal if self.kcal > 0 else 0.0
 
     def as_dict(self) -> dict:
         return {
             "kcal": round(self.kcal), "protein": round(self.protein, 1),
             "carbs": round(self.carbs, 1), "fat": round(self.fat, 1),
             "covered": self.covered, "total": self.total,
-            "protein_rich": self.protein_rich,
+            "protein_rich": self.protein_rich, "fd": round(self.fd, 1),
+            "kcal_total": round(self.kcal_all), "protein_total": round(self.protein_all, 1),
         }
 
 
@@ -299,6 +315,7 @@ def _nutrition(recipe, conversions: dict) -> Nutrition | None:
         kcal=totals["Kalorien"] / servings, protein=totals["Proteine"] / servings,
         carbs=totals["Kohlenhydrate"] / servings, fat=totals["Fett"] / servings,
         covered=covered, total=total,
+        kcal_all=totals["Kalorien"], protein_all=totals["Proteine"],
     )
 
 
@@ -497,6 +514,33 @@ def offers(days: list[date], space, seeds: dict[str, str],
     return out
 
 
+PLACEHOLDER = re.compile(r"\{\{\s*ingredients\[(\d+)\]\s*\}\}")
+
+
+def _fill(text: str, ingredients: list) -> str:
+    """`{{ ingredients[2] }}` becomes "1 Stück Zwiebel würfeln" in the popup.
+
+    Tandoor keeps those placeholders in the instruction text and substitutes
+    them when it renders the recipe page. The popup says the same sentence the
+    cook will read in the kitchen, so it does the same substitution here.
+    """
+
+    if "{{" not in text:
+        return text
+
+    def swap(match) -> str:
+        index = int(match.group(1))
+        if index >= len(ingredients):
+            return ""
+        item = ingredients[index]
+        name = item.food.name if item.food else (item.note or "")
+        amount = _number(item.amount) if item.amount else ""
+        unit = item.unit.name if item.unit is not None else ""
+        return " ".join(part for part in (amount, unit, name) if part)
+
+    return PLACEHOLDER.sub(swap, text)
+
+
 def _number(value) -> str:
     """500 stays 500. Stripping ".rstrip('0')" off a formatted string once turned
     a bottle of wine into five millilitres, which the popup then printed."""
@@ -532,10 +576,17 @@ def detail(space, recipe_ids: list[int]) -> dict[int, dict]:
                     continue
                 ingredients.append({"amount": amount, "name": name,
                                     "note": item.note if item.food else ""})
+        steps = []
+        for step in recipe.steps.all():
+            text = _fill((step.instruction or "").strip(), list(step.ingredients.all()))
+            if text:
+                steps.append({"text": text,
+                              "header": (step.name or "").strip() if step.show_as_header else ""})
         out[recipe.pk] = {
             "description": (recipe.description or "").strip(),
             "servings": recipe.servings or 1,
             "ingredients": ingredients,
+            "steps": steps,
         }
     return out
 

@@ -49,7 +49,8 @@ def _state(request, days, seed: str, overrides: str, filters: plan.Filters | Non
                         "nutrition": dish.nutrition.as_dict() if dish.nutrition else None,
                         "description": details.get(dish.recipe_id, {}).get("description", ""),
                         "servings": details.get(dish.recipe_id, {}).get("servings"),
-                        "ingredients": details.get(dish.recipe_id, {}).get("ingredients", [])}
+                        "ingredients": details.get(dish.recipe_id, {}).get("ingredients", []),
+                        "steps": details.get(dish.recipe_id, {}).get("steps", [])}
                        for dish in picks.get(iso, [])],
         })
     # The picker is the horizon *plus* whatever the URL already chose: a link
