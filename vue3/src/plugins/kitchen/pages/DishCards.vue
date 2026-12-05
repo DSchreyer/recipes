@@ -1,8 +1,8 @@
 <template>
     <!-- Three dishes for one day. Cards, not rows: the picture is what makes
          the choice fast, and Tandoor already has the pictures. -->
-    <v-row dense class="dishes">
-        <v-col v-for="dish in day.dishes" :key="dish.id" cols="12" sm="6" md="4">
+    <div class="dishes">
+        <div v-for="dish in day.dishes" :key="dish.id">
             <v-card variant="outlined" hover class="dish">
                 <router-link :to="{name: 'RecipeViewPage', params: {id: dish.id}}" class="dish__art">
                     <v-img v-if="dish.image" :src="img(dish.image)" aspect-ratio="4/3" cover></v-img>
@@ -24,8 +24,8 @@
                     </v-btn>
                 </div>
             </v-card>
-        </v-col>
-    </v-row>
+        </div>
+    </div>
 </template>
 
 <script setup lang="ts">
@@ -45,7 +45,24 @@ const img = (path: string) => getDjangoUrl(path.replace(/^\//, ""), false)
 
 <style scoped>
 .dishes {
-    margin-top: 0.5rem;
+    display: grid;
+    /* A plain grid, not v-row/v-col: v-col's gutters started the cards eight
+       pixels inside the day heading, which reads as a jitter down the page. */
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 0.6rem;
+}
+
+@media (max-width: 900px) {
+    .dishes {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 560px) {
+    .dishes {
+        grid-template-columns: 1fr;
+    }
 }
 
 .dish {
