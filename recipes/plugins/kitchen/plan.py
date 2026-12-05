@@ -554,7 +554,8 @@ def _number(value) -> str:
     """500 stays 500. Stripping ".rstrip('0')" off a formatted string once turned
     a bottle of wine into five millilitres, which the popup then printed."""
     number = float(value)
-    return str(int(round(number))) if number == round(number) else f"{number:g}"
+    # German writes 0,5 — the popup speaks the same language as the rest.
+    return str(int(round(number))) if number == round(number) else f"{number:g}".replace(".", ",")
 
 
 def detail(space, recipe_ids: list[int]) -> dict[int, dict]:

@@ -29,12 +29,12 @@
                     <div class="nut__fd">
                         <span class="nut__fdval">{{ de(dish.nutrition.fd) }}</span>
                         <span class="nut__fdunit">FD</span>
-                        <span class="nut__fdhint">
-                            Gramm Protein je 100 kcal —
-                            <strong>{{ dish.nutrition.protein_total }} g Protein</strong>
-                            im ganzen Rezept ({{ dish.nutrition.kcal_total }} kcal).
-                        </span>
+                        <span class="nut__fdscale">Protein je 100 kcal</span>
                     </div>
+                    <p class="nut__totals">
+                        Ganzes Rezept: <strong>{{ dish.nutrition.protein_total }} g Protein</strong>
+                        bei {{ dish.nutrition.kcal_total }} kcal.
+                    </p>
                     <dl class="nut__grid">
                         <div class="nut__cell nut__cell--main">
                             <dt>Kalorien</dt>
@@ -196,11 +196,8 @@ const close = () => emit("close")
 .nut__fd {
     display: flex;
     align-items: baseline;
-    flex-wrap: wrap;
-    gap: 0.15rem 0.4rem;
-    margin: 0 0 0.55rem;
-    padding-bottom: 0.5rem;
-    border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+    gap: 0.3rem;
+    margin: 0;
 }
 
 .nut__fdval {
@@ -219,16 +216,23 @@ const close = () => emit("close")
     font-weight: 600;
 }
 
-.nut__fdhint {
-    flex: 1 1 14rem;
-    font-size: 0.7rem;
-    line-height: 1.35;
+.nut__fdscale {
+    margin-left: 0.35rem;
+    font-size: 0.72rem;
     color: rgba(var(--v-theme-on-surface), 0.6);
 }
 
-.nut__fdhint strong {
-    color: rgb(var(--v-theme-on-surface));
+.nut__totals {
+    margin: 0.1rem 0 0.55rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+    font-size: 0.72rem;
+    color: rgba(var(--v-theme-on-surface), 0.6);
     font-variant-numeric: tabular-nums;
+}
+
+.nut__totals strong {
+    color: rgb(var(--v-theme-on-surface));
 }
 
 .nut__grid {
@@ -357,11 +361,8 @@ const close = () => emit("close")
     .nut__fd {
     display: flex;
     align-items: baseline;
-    flex-wrap: wrap;
-    gap: 0.15rem 0.4rem;
-    margin: 0 0 0.55rem;
-    padding-bottom: 0.5rem;
-    border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+    gap: 0.3rem;
+    margin: 0;
 }
 
 .nut__fdval {
@@ -380,16 +381,23 @@ const close = () => emit("close")
     font-weight: 600;
 }
 
-.nut__fdhint {
-    flex: 1 1 14rem;
-    font-size: 0.7rem;
-    line-height: 1.35;
+.nut__fdscale {
+    margin-left: 0.35rem;
+    font-size: 0.72rem;
     color: rgba(var(--v-theme-on-surface), 0.6);
 }
 
-.nut__fdhint strong {
-    color: rgb(var(--v-theme-on-surface));
+.nut__totals {
+    margin: 0.1rem 0 0.55rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+    font-size: 0.72rem;
+    color: rgba(var(--v-theme-on-surface), 0.6);
     font-variant-numeric: tabular-nums;
+}
+
+.nut__totals strong {
+    color: rgb(var(--v-theme-on-surface));
 }
 
 .nut__grid {
