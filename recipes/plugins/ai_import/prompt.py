@@ -184,3 +184,45 @@ def build_messages(source: str, *, source_kind: str, known_foods: list[str],
         {'role': 'system', 'content': (system_prompt.strip() or WISH_SYSTEM) if designing else SYSTEM},
         {'role': 'user', 'content': user},
     ]
+
+
+def build_image_messages(image_urls: list[str], *, known_foods: list[str],
+                         known_units: list[str], known_tags: list[str],
+                         language: str = 'de', custom_prompt: str = '') -> list[dict]:
+    """Prompt messages for one import whose source is photographs.
+
+    The text half is the same contract as :func:`build_messages` -- schema,
+    rules, the space's own vocabulary -- because the answer is parsed against
+    it. The images ride along as separate content parts, so one request can
+    carry several pages of the same recipe: a card photographed front and
+    back, a spread across two pages of a book.
+
+    A photo of handwriting is not a recipe page and not a description of a
+    dish, so the model is told what it is looking at and that it may see more
+    than one image of the same recipe. It is also told to answer with the
+    recipe it can read, not with what it assumes the dish should be.
+    """
+    user_text = '\n'.join([
+        SCHEMA,
+        RULES,
+        f'Bekannte Zutaten ({len(known_foods)}):\n' + ', '.join(sorted(known_foods)),
+        f'Bekannte Einheiten:\n' + ', '.join(sorted(known_units)),
+        f'Erlaubte Tags:\n' + '\n'.join(sorted(known_tags)),
+        f'Ausgabe-Sprache: {language}',
+        *([f'Zusätzliche Anweisungen des Haushalts (gehen den Regeln oben vor, wo sie '
+           f'sich auf Stil und Kürze beziehen, aber nicht bei Punkt 3 bis 6):\n{custom_prompt.strip()}']
+          if (custom_prompt or '').strip() else []),
+        f'Quelle (Fotos, {len(image_urls)} Bild(er)):',
+        'Lies die Fotos. Es sind handgeschriebene Karten, Buchseiten oder '
+        'Bildschirmfotos eines Rezepts. Gehören die Bilder zu einem Rezept, '
+        'sind sie verschiedene Seiten oder Abschnitte davon: führe sie zu '
+        'einem Rezept zusammen, ohne Zutaten zu doppeln. Schreibe ab, was auf '
+        'den Fotos steht, und ergänze nichts, was nicht dort steht. Ist das '
+        'Rezept unvollständig lesbar, nimm nur die lesbaren Teile auf.',
+    ])
+    parts: list[dict] = [{'type': 'text', 'text': user_text}]
+    parts += [{'type': 'image_url', 'image_url': {'url': url}} for url in image_urls]
+    return [
+        {'role': 'system', 'content': SYSTEM},
+        {'role': 'user', 'content': parts},
+    ]

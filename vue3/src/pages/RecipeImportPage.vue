@@ -151,6 +151,7 @@
                                         <v-col cols="12" md="6">
                                             <v-btn-toggle class="mb-2" border divided v-model="aiMode">
                                                 <v-btn value="file">{{ $t('File') }}</v-btn>
+                                                <v-btn value="photos">Fotos</v-btn>
                                                 <v-btn value="text">{{ $t('Text') }}</v-btn>
                                                 <v-btn value="link">{{ $t('Website') }}</v-btn>
                                             </v-btn-toggle>
@@ -165,6 +166,60 @@
                                             <v-icon icon="fa-solid fa-file-image"></v-icon>
                                         </template>
                                     </v-file-upload>
+
+                                    <v-file-upload v-model="photoFiles" v-if="aiMode == 'photos'" multiple
+                                                   :loading="batchLoading" clearable>
+                                        <template #icon>
+                                            <v-icon icon="fa-solid fa-images"></v-icon>
+                                            Fotos ablegen
+                                        </template>
+                                    </v-file-upload>
+
+                                    <div v-if="aiMode == 'photos' && photoFiles.length > 1"
+                                         class="d-flex align-center flex-wrap ga-3 mt-2">
+                                        <v-btn-toggle v-model="batchMode" divided border density="compact">
+                                            <v-btn value="each">Ein Rezept pro Foto</v-btn>
+                                            <v-btn value="one">Alle Fotos ein Rezept</v-btn>
+                                        </v-btn-toggle>
+                                        <span class="text-caption text-medium-emphasis">{{ photoFiles.length }} Fotos</span>
+                                    </div>
+
+                                    <v-alert v-if="batchErrors.length" type="warning" variant="tonal"
+                                             density="compact" class="mt-2">
+                                        <div v-for="e in batchErrors" :key="e.photo">{{ e.photo }}: {{ e.msg }}</div>
+                                    </v-alert>
+
+                                    <v-row v-if="batchDrafts.length" dense class="mt-2">
+                                        <v-col v-for="d in batchDrafts" :key="d.photo" cols="12" md="6">
+                                            <v-card variant="outlined">
+                                                <div class="d-flex">
+                                                    <img :src="photoUrl(d.photos[0])" alt=""
+                                                         style="width:88px;height:88px;object-fit:cover" />
+                                                    <div class="pa-3 flex-grow-1">
+                                                        <div class="text-subtitle-2">{{ d.recipe.name }}</div>
+                                                        <div class="text-caption text-medium-emphasis">
+                                                            {{ (d.recipe.steps || []).length }} Schritte ·
+                                                            {{ d.recipe.servings }} Portionen ·
+                                                            {{ d.recipe.working_time }} min
+                                                        </div>
+                                                        <div class="text-caption text-medium-emphasis" v-if="d.photos.length > 1">
+                                                            {{ d.photos.join(', ') }}
+                                                        </div>
+                                                        <div class="text-caption text-warning" v-for="w in d.warnings" :key="w">{{ w }}</div>
+                                                    </div>
+                                                </div>
+                                                <v-card-actions class="pt-0">
+                                                    <v-btn v-if="!savedDrafts[d.photo]" size="small" color="primary"
+                                                           variant="flat" :loading="savingDraft === d.photo"
+                                                           @click="saveDraft(d)">Speichern</v-btn>
+                                                    <v-btn v-else size="small" variant="text" color="success"
+                                                           :to="{name: 'RecipeViewPage', params: {id: savedDrafts[d.photo]}}">
+                                                        Gespeichert · öffnen
+                                                    </v-btn>
+                                                </v-card-actions>
+                                            </v-card>
+                                        </v-col>
+                                    </v-row>
 
                                     <v-textarea v-model="sourceImportText" :loading="loading" autofocus v-if="aiMode == 'text'"
                                                 :label="$t('AIImportTextLabel')" :placeholder="$t('AIImportTextPlaceholder')"
@@ -203,6 +258,10 @@
                                         </v-btn>
                                         <v-btn @click="loadRecipeFromAiImport()" v-if="importType == 'ai' && aiMode == 'file'"
                                                :disabled="image == null" :loading="loading">{{ $t('Load') }}
+                                        </v-btn>
+                                        <v-btn @click="loadPhotoBatch()" v-if="importType == 'ai' && aiMode == 'photos'"
+                                               :disabled="photoFiles.length == 0" :loading="batchLoading">
+                                            {{ photoFiles.length > 1 ? `${photoFiles.length} Fotos analysieren` : 'Foto analysieren' }}
                                         </v-btn>
                                         <v-btn @click="loadRecipeFromAiImportText()" v-if="importType == 'ai' && aiMode == 'text'"
                                                :disabled="sourceImportText == ''" :loading="loading">{{ $t('Load') }}
@@ -707,7 +766,88 @@ const appImportShoppingLists = ref(true)
 const appImportNutritionsPerServing = ref(false)
 const appImportLog = ref<null | ImportLog>(null)
 const image = ref<null | File>(null)
-const aiMode = ref<'file' | 'text' | 'link'>('file')
+const aiMode = ref<'file' | 'photos' | 'text' | 'link'>('file')
+
+// A stack of photos: until the model answers, nobody knows whether these are
+// ten dishes or two pages of one. That is the switch, and `batchMode` carries
+// the household's decision into the request instead of guessing here.
+const photoFiles = ref<File[]>([])
+const batchMode = ref<'each' | 'one'>('each')
+const batchLoading = ref(false)
+const batchDrafts = ref<any[]>([])
+const batchErrors = ref<{photo: string, msg: string}[]>([])
+const savedDrafts = ref<Record<string, number>>({})
+const savingDraft = ref<string | null>(null)
+const photoObjects = ref<Record<string, string>>({})
+
+/**
+ * A local URL for one uploaded photo, made once per file.
+ *
+ * The thumbnail has to show the photo the draft came from -- that is how the
+ * household recognises which card is which -- and the server never sends the
+ * bytes back, so the browser keeps them.
+ */
+function photoUrl(name: string) {
+    const file = photoFiles.value.find(f => f.name === name)
+    if (!file) return ''
+    if (!photoObjects.value[name]) photoObjects.value[name] = URL.createObjectURL(file)
+    return photoObjects.value[name]
+}
+
+/**
+ * Analyse the stack, then save nothing.
+ *
+ * The drafts come back shaped like every other import, so saving one is the
+ * same call the dialog already makes: create the recipe, then put the photo on
+ * it. Reviewing is the point -- a stack that saves itself is how a library
+ * fills with half-read cards.
+ */
+async function loadPhotoBatch() {
+    if (photoFiles.value.length === 0) return
+    batchLoading.value = true
+    batchDrafts.value = []
+    batchErrors.value = []
+    savedDrafts.value = {}
+
+    const formData = new FormData()
+    photoFiles.value.forEach(f => formData.append('files', f))
+    formData.append('mode', photoFiles.value.length === 1 ? 'each' : batchMode.value)
+    formData.append('ai_provider_id', String(selectedAiProvider.value?.id ?? ''))
+
+    fetch(getDjangoUrl('api/plugins/ai-import/photo-batch/'), {
+        method: 'POST',
+        headers: {'X-CSRFToken': getCookie('csrftoken')},
+        body: formData,
+    }).then(r => r.json().then(body => {
+        if (body.error) {
+            useMessageStore().addError(ErrorMessageType.CREATE_ERROR, body.msg || body)
+            return
+        }
+        batchDrafts.value = body.drafts || []
+        batchErrors.value = body.errors || []
+    })).catch(err => {
+        useMessageStore().addError(ErrorMessageType.CREATE_ERROR, err)
+    }).finally(() => {
+        batchLoading.value = false
+    })
+}
+
+async function saveDraft(draft: any) {
+    savingDraft.value = draft.photo
+    const api = new ApiApi()
+    try {
+        const recipe = await api.apiRecipeCreate({recipe: draft.recipe})
+        const file = photoFiles.value.find(f => f.name === draft.photos[0])
+        if (file && recipe.id) {
+            await updateRecipeImage(recipe.id, file).catch(() => null)
+        }
+        savedDrafts.value = {...savedDrafts.value, [draft.photo]: recipe.id!}
+    } catch (err) {
+        useMessageStore().addError(ErrorMessageType.CREATE_ERROR, err)
+    } finally {
+        savingDraft.value = null
+    }
+}
 const selectedAiProvider = ref<undefined | AiProvider>(useUserPreferenceStore().activeSpace.aiDefaultProvider)
 const editAfterImport = ref(false)
 

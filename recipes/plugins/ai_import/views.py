@@ -17,6 +17,7 @@ What this deliberately reuses instead of rebuilding:
 
 from __future__ import annotations
 
+import base64
 import traceback
 
 import litellm
@@ -216,3 +217,138 @@ class FromSourceView(APIView):
             'rejected_tags': rejected_tags,
             'warnings': warnings,
         }, status=status.HTTP_200_OK)
+
+
+MAX_PHOTOS = 12
+MAX_PHOTO_BYTES = 12 * 1024 * 1024
+
+
+class PhotoBatchView(APIView):
+    """``POST /api/plugins/ai-import/photo-batch/`` -- a stack of photos in.
+
+    Two questions arrive with the files: how many recipes are in this stack,
+    and which photo belongs to which. ``mode=each`` means one photo is one
+    recipe (ten holiday cards, ten dishes); ``mode=one`` means every photo is a
+    page of the same one (front and back of a card, a spread over two book
+    pages) and they travel in a single request so the model can merge them.
+
+    Nothing is saved. Every group comes back as a draft in the shape the
+    editor already uses, and the caller decides per draft. A batch that saves
+    itself is how a library fills with half-read recipes nobody looked at.
+
+    One bad photo does not sink the stack: its error is returned in ``errors``
+    with the file name, and the other drafts still arrive. Ten photographed
+    cards and one blurry one should leave nine recipes to review, not zero.
+    """
+
+    throttle_classes = [AiEndpointThrottle]
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        files = request.FILES.getlist('files')
+        mode = (request.data.get('mode') or 'each').strip()
+        if mode not in ('each', 'one'):
+            mode = 'each'
+        if not files:
+            return Response({'error': True, 'msg': _('Keine Fotos übergeben.')},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if len(files) > MAX_PHOTOS:
+            return Response({'error': True,
+                             'msg': f'Zu viele Fotos auf einmal (höchstens {MAX_PHOTOS}).'},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        if not can_perform_ai_request(request.space):
+            return Response({
+                'error': True,
+                'msg': _('AI ist für diesen Space ausgeschaltet oder das Guthaben ist aufgebraucht.'),
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        with scopes_disabled():
+            provider = (AiProvider.objects
+                        .filter(pk=request.data.get('ai_provider_id') or 0)
+                        .filter(Q(space=request.space) | Q(space__isnull=True))
+                        .first())
+        if provider is None:
+            return Response({'error': True, 'msg': _('Unbekannter AI-Provider.')},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if provider.url and provider.url not in settings.AI_ALLOWED_URLS:
+            return Response({'error': True, 'msg': f'AI provider URL not allowed: {provider.url}'},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        groups = [[f] for f in files] if mode == 'each' else [list(files)]
+        space_settings = settings_for(request.space)
+        vocab = _vocabulary(request.space)
+        language = (request.data.get('language') or 'de').strip()[:8] or 'de'
+
+        drafts, errors = [], []
+        for group in groups:
+            label = group[0].name if len(group) == 1 else f'{len(group)} Fotos'
+            urls = []
+            for photo in group:
+                if not (photo.content_type or '').startswith('image/'):
+                    errors.append({'photo': photo.name, 'msg': 'Kein Bild.'})
+                    break
+                if photo.size > MAX_PHOTO_BYTES:
+                    errors.append({'photo': photo.name, 'msg': 'Das Bild ist zu groß (höchstens 12 MB).'})
+                    break
+                encoded = base64.b64encode(photo.read()).decode()
+                urls.append(f'data:{photo.content_type};base64,{encoded}')
+            if len(urls) != len(group):
+                continue
+
+            messages = prompt.build_image_messages(
+                urls,
+                known_foods=vocab['foods'],
+                known_units=vocab['units'],
+                known_tags=vocab['tags'],
+                language=language,
+                custom_prompt=space_settings.custom_prompt,
+            )
+            litellm.callbacks = [AiCallbackHandler(request.space, request.user, provider, AiLog.F_FILE_IMPORT)]
+            ai_request = {
+                'api_key': provider.api_key,
+                'model': completion_model(provider.model_name),
+                'response_format': {'type': 'json_object'},
+                'messages': messages,
+                'max_tokens': MAX_TOKENS,
+            }
+            if provider.url:
+                ai_request['api_base'] = provider.url
+
+            try:
+                completion = litellm.completion(**ai_request)
+                answer = shaping.parse_model_answer(completion.choices[0].message.content or '')
+                keywords, rejected_tags = resolve_keywords(request.space, answer.get('tags') or [])
+                warnings: list[str] = []
+                recipe = shaping.to_recipe_payload(
+                    answer,
+                    units=vocab['unit_index'],
+                    foods=vocab['food_index'],
+                    keywords=keywords,
+                    warnings=warnings,
+                    options={
+                        'placeholders_enabled': space_settings.placeholders_enabled,
+                        'enforce_step_titles': space_settings.enforce_step_titles,
+                    },
+                )
+            except shaping.ShapeError as exc:
+                errors.append({'photo': label, 'msg': f'Unbrauchbare Antwort: {exc}'})
+                continue
+            except LitellmTimeout:
+                errors.append({'photo': label, 'msg': 'Die AI hat zu lange gebraucht.'})
+                continue
+            except Exception as exc:  # noqa: BLE001 - one photo must not sink the stack
+                traceback.print_exc()
+                errors.append({'photo': label, 'msg': str(exc)[:200]})
+                continue
+
+            drafts.append({
+                'photo': label,
+                'photos': [f.name for f in group],
+                'recipe': recipe,
+                'warnings': warnings,
+                'rejected_tags': rejected_tags,
+            })
+
+        return Response({'mode': mode, 'drafts': drafts, 'errors': errors},
+                        status=status.HTTP_200_OK)
