@@ -50,19 +50,16 @@
                 <v-btn class="pre__chip" :class="{'pre__chip--on': filters.protein}" rounded="pill"
                        :variant="filters.protein ? 'tonal' : 'outlined'"
                        :color="filters.protein ? 'primary' : undefined" size="small"
-                       :prepend-icon="filters.protein ? 'fa-solid fa-check' : 'fa-solid fa-dumbbell'"
+                       prepend-icon="fa-solid fa-dumbbell"
                        :aria-pressed="filters.protein"
                        @click="setFilter('protein', !filters.protein)">Proteinreich</v-btn>
                 <v-btn class="pre__chip" :class="{'pre__chip--on': filters.veg}" rounded="pill"
                        :variant="filters.veg ? 'tonal' : 'outlined'"
                        :color="filters.veg ? 'primary' : undefined" size="small"
-                       :prepend-icon="filters.veg ? 'fa-solid fa-check' : 'fa-solid fa-leaf'"
+                       prepend-icon="fa-solid fa-leaf"
                        :aria-pressed="filters.veg"
                        @click="setFilter('veg', !filters.veg)">Vegetarisch</v-btn>
 
-                <span v-if="state.pool" class="pre__count" :class="{'pre__count--none': !state.pool.matched}">
-                    {{ state.pool.matched }} von {{ state.pool.total }} Gerichten
-                </span>
 
                 <span class="pre__sep"></span>
 
@@ -76,8 +73,11 @@
 
                 <v-text-field v-model="filters.q" class="pre__q" density="compact" variant="solo-filled"
                               flat hide-details clearable prepend-inner-icon="fa-solid fa-magnifying-glass"
-                              placeholder="Gericht oder Zutat" @update:model-value="queueSearch"/>
+                              placeholder="Zutat oder Gericht" @update:model-value="queueSearch"/>
 
+                <span v-if="state.pool" class="pre__count" :class="{'pre__count--none': !state.pool.matched}">
+                    {{ state.pool.matched }} von {{ state.pool.total }} Gerichten
+                </span>
                 <v-btn v-if="hasFilters" class="pre__reset" variant="text" size="small"
                        prepend-icon="fa-solid fa-xmark" @click="resetFilters">Zurücksetzen
                 </v-btn>
@@ -652,9 +652,9 @@ onMounted(async () => {
 }
 
 .pre__q {
-    flex: 1 1 11rem;
-    max-width: 19rem;
-    min-width: 10rem;
+    flex: 1 1 13rem;
+    max-width: 22rem;
+    min-width: 12rem;
 }
 
 .pre__q .v-field {
@@ -664,6 +664,7 @@ onMounted(async () => {
 }
 
 .pre__count {
+    margin-left: auto;
     font-size: 0.74rem;
     font-variant-numeric: tabular-nums;
     color: rgba(var(--v-theme-on-surface), 0.7);
@@ -675,7 +676,6 @@ onMounted(async () => {
 }
 
 .pre__reset {
-    margin-left: auto;
     text-transform: none;
     letter-spacing: 0;
     font-size: 0.76rem;
