@@ -485,6 +485,14 @@ onUnmounted(() => {
     letter-spacing: 0;
 }
 
+/* 390 px fit the label, the count and the control only by wrapping the label into
+   two 91 px stubs; let the control take its own line instead */
+@media (max-width: 700px) {
+    .today__h2 {
+        flex-wrap: wrap;
+    }
+}
+
 .today__more {
     padding: 1.1rem 0 .25rem;
     text-align: center;
