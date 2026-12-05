@@ -652,9 +652,22 @@ onMounted(async () => {
 }
 
 .pre__q {
-    flex: 1 1 13rem;
-    max-width: 22rem;
-    min-width: 12rem;
+    flex: 1 1 10rem;
+    max-width: 16rem;
+    min-width: 10rem;
+}
+
+/* 32 px, like the switches beside it — a taller field breaks the baseline
+   of a strip that is otherwise one line of equal-height controls. */
+.pre__q :deep(.v-field) {
+    min-height: 34px;
+}
+
+.pre__q :deep(.v-field__input) {
+    min-height: 34px;
+    padding-top: 0;
+    padding-bottom: 0;
+    font-size: 0.8rem;
 }
 
 .pre__q .v-field {
