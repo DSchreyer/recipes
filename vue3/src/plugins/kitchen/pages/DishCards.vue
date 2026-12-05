@@ -5,7 +5,7 @@
         <div v-for="dish in day.dishes" :key="dish.id">
             <v-card variant="outlined" hover class="dish">
                 <router-link :to="{name: 'RecipeViewPage', params: {id: dish.id}}" class="dish__art">
-                    <v-img v-if="dish.image" :src="img(dish.image)" aspect-ratio="4/3" cover></v-img>
+                    <v-img v-if="dish.image" :src="img(dish.image)" cover></v-img>
                     <v-sheet v-else class="dish__ph" color="surface-variant">
                         <span>{{ dish.name.slice(0, 1) }}</span>
                     </v-sheet>
@@ -74,10 +74,20 @@ const img = (path: string) => getDjangoUrl(path.replace(/^\//, ""), false)
 .dish__art {
     display: block;
     text-decoration: none;
+    /* The frame owns the ratio, not the picture: three cards whose photos were
+       shot at different proportions otherwise end up three different heights. */
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    background: rgba(var(--v-theme-on-surface), 0.05);
+}
+
+.dish__art .v-img {
+    height: 100%;
+    width: 100%;
 }
 
 .dish__ph {
-    aspect-ratio: 4 / 3;
+    height: 100%;
     display: grid;
     place-items: center;
     font-size: 2.25rem;
