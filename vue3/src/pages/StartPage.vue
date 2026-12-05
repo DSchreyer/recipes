@@ -11,22 +11,6 @@
             </div>
         </header>
 
-        <section class="today__idea">
-            <span class="today__idea-label">Keine Idee?</span>
-            <div class="today__idea-row">
-                <v-btn rounded="xl" variant="tonal" size="small" class="today__idea-btn"
-                       :to="{name: 'SearchPage', query: {time: '20'}}">bis 20 Min</v-btn>
-                <v-btn rounded="xl" variant="tonal" size="small" class="today__idea-btn"
-                       :to="{name: 'SearchPage', query: {time: '30'}}">bis 30 Min</v-btn>
-                <v-btn rounded="xl" variant="tonal" size="small" class="today__idea-btn"
-                       :to="{name: 'SearchPage', query: {time: '30', rating: '4'}}">schnell &amp; gut</v-btn>
-                <v-btn rounded="xl" variant="text" size="small" class="today__idea-btn"
-                       prepend-icon="fa-solid fa-dice" :to="{name: 'SearchPage', query: {sortOrder: 'random'}}">
-                    Überrasch mich
-                </v-btn>
-            </div>
-        </section>
-
         <section class="today__section">
             <h2 class="today__h2">
                 Geplant
@@ -61,6 +45,50 @@
             </div>
         </section>
 
+        <section class="today__section">
+            <h2 class="today__h2">
+                Vorschläge
+                <span v-if="suggestions.length" class="today__count">{{ suggestions.length }}</span>
+            </h2>
+            <div v-if="suggestions.length" class="idea">
+                <a v-for="dish in suggestions" :key="dish.id" class="idea__card"
+                   :href="recipeHref(dish.id)">
+                    <img v-if="dish.image" class="idea__photo" :src="dish.image" alt="">
+                    <span v-else class="idea__photo idea__photo--empty">{{ dish.name.slice(0, 1) }}</span>
+                    <span class="idea__text">
+                        <span class="idea__name">{{ dish.name }}</span>
+                        <span class="idea__meta">
+                            <template v-if="dish.working_time">{{ dish.working_time }} Min.</template>
+                            <template v-else>—</template>
+                        </span>
+                    </span>
+                </a>
+            </div>
+            <div v-else class="today__idea">
+                <span class="today__idea-label">Keine Idee?</span>
+                <div class="today__idea-row">
+                    <v-btn rounded="xl" variant="tonal" size="small" class="today__idea-btn"
+                           :to="{name: 'SearchPage', query: {time: '20'}}">bis 20 Min</v-btn>
+                    <v-btn rounded="xl" variant="tonal" size="small" class="today__idea-btn"
+                           :to="{name: 'SearchPage', query: {time: '30'}}">bis 30 Min</v-btn>
+                    <v-btn rounded="xl" variant="tonal" size="small" class="today__idea-btn"
+                           :to="{name: 'SearchPage', query: {time: '30', rating: '4'}}">schnell &amp; gut</v-btn>
+                    <v-btn rounded="xl" variant="text" size="small" class="today__idea-btn"
+                           prepend-icon="fa-solid fa-dice" :to="{name: 'SearchPage', query: {sortOrder: 'random'}}">
+                        Überrasch mich
+                    </v-btn>
+                </div>
+            </div>
+        </section>
+
+        <section v-if="cooked.length" class="today__section">
+            <h2 class="today__h2">Zuletzt gekocht</h2>
+            <div class="today__grid">
+                <book-recipe-tile v-for="recipe in cooked" :key="recipe.id" :recipe="recipe"
+                                  :meta="lastCookedLabel(recipe)"></book-recipe-tile>
+            </div>
+        </section>
+
         <section v-if="upcomingPlan.length" class="today__section">
             <h2 class="today__h2">Die nächsten Tage</h2>
             <div class="soon">
@@ -72,14 +100,6 @@
                         </span>
                     </div>
                 </div>
-            </div>
-        </section>
-
-        <section v-if="cooked.length" class="today__section">
-            <h2 class="today__h2">Zuletzt gekocht</h2>
-            <div class="today__grid">
-                <book-recipe-tile v-for="recipe in cooked" :key="recipe.id" :recipe="recipe"
-                                  :meta="lastCookedLabel(recipe)"></book-recipe-tile>
             </div>
         </section>
 
@@ -101,11 +121,6 @@
             </div>
         </section>
 
-        <div class="today__foot">
-            <v-btn variant="text" :to="{name: 'BooksPage'}">Kochbücher</v-btn>
-            <v-btn variant="text" :to="{name: 'SearchPage', params: {query: ''}}">Alle Rezepte</v-btn>
-            <v-btn variant="text" :to="{name: 'MealPlanPage'}">Wochenplan</v-btn>
-        </div>
     </v-container>
 </template>
 
@@ -114,6 +129,7 @@ import {computed, onMounted, onUnmounted, ref, watch} from "vue";
 import {useRouter} from "vue-router";
 import {DateTime} from "luxon";
 import {ApiApi, MealPlan, RecipeOverview} from "@/openapi";
+import {useDjangoUrls} from "@/composables/useDjangoUrls";
 import RecipeImage from "@/components/display/RecipeImage.vue";
 import BookRecipeTile from "@/components/display/BookRecipeTile.vue";
 import CookLogQuick from "@/components/display/CookLogQuick.vue";
@@ -122,7 +138,17 @@ import ModelEditDialog from "@/components/dialogs/ModelEditDialog.vue";
 const api = new ApiApi()
 const router = useRouter()
 
+interface Suggestion {
+    id: number
+    name: string
+    image: string
+    working_time: number
+    rating: number | null
+}
+
 const plan = ref<MealPlan[]>([])
+const suggestions = ref<Suggestion[]>([])
+const django = useDjangoUrls()
 const cooked = ref<RecipeOverview[]>([])
 const added = ref<RecipeOverview[]>([])
 
@@ -173,6 +199,32 @@ function openPlan(entry: MealPlan) {
         params: {id: String(entry.recipe.id)},
         query: {servings: String(entry.servings ?? '')},
     })
+}
+
+/** the recipes are Django pages, not SPA routes, so a suggestion is a link */
+function recipeHref(id: number): string {
+    return django.getDjangoUrl(`recipe/${id}`, false)
+}
+
+/**
+ * Three dishes for tonight from the picker's own engine: what is in the house,
+ * what was not cooked in the last three weeks, the season, the household's
+ * ratings. The ranking lives in Python, so the SPA asks for it.
+ */
+function loadSuggestions() {
+    fetch(django.getDjangoUrl('api/plugins/kitchen/suggest'), {credentials: 'same-origin'})
+        .then((response) => {
+            if (!response.ok) { throw new Error(String(response.status)); }
+            return response.json();
+        })
+        .then((body) => {
+            suggestions.value = (body.results ?? []) as Suggestion[];
+        })
+        .catch(() => {
+            // No suggestions is a quiet state, not an error: the presets stand
+            // in for the row instead.
+            suggestions.value = [];
+        })
 }
 
 function lastCookedLabel(recipe: RecipeOverview): string {
@@ -253,6 +305,7 @@ let addedObserver: IntersectionObserver | null = null
 onMounted(() => {
     loadPlan()
     loadCooked()
+    loadSuggestions()
     loadAdded()
 
     addedObserver = new IntersectionObserver((entries) => {
@@ -339,6 +392,69 @@ onUnmounted(() => {
     letter-spacing: .12em;
     text-transform: uppercase;
     color: rgba(var(--v-theme-on-surface), .55);
+}
+
+.idea {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: .7rem;
+}
+
+@media (max-width: 700px) {
+    .idea {
+        grid-template-columns: 1fr;
+        gap: .45rem;
+    }
+}
+
+.idea__card {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    padding: .4rem;
+    border: 1px solid rgba(var(--v-theme-on-surface), .1);
+    border-radius: .55rem;
+    text-decoration: none;
+    color: inherit;
+    background: rgb(var(--v-theme-surface));
+}
+
+.idea__photo {
+    flex: none;
+    width: 56px;
+    height: 56px;
+    border-radius: .4rem;
+    object-fit: cover;
+    background: rgba(var(--v-theme-on-surface), .06);
+}
+
+.idea__photo--empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4rem;
+    color: rgba(var(--v-theme-on-surface), .35);
+}
+
+.idea__text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.idea__name {
+    font-size: .92rem;
+    line-height: 1.25;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+
+.idea__meta {
+    font-size: .76rem;
+    color: rgba(var(--v-theme-on-surface), .5);
 }
 
 .today__more {

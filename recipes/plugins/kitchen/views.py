@@ -17,7 +17,7 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.db.models import Avg, Count, Max, Q
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -539,6 +539,40 @@ def _self_url(request) -> str:
     query.pop("offset", None)
     encoded = query.urlencode()
     return f"{request.path}?{encoded}" if encoded else request.path
+
+
+class SuggestView(View):
+    """Three dishes for the home screen, as JSON.
+
+    The same engine that fills the plan page, asked for one evening: what is in
+    the house, what was cooked in the last week (the pool already drops it), the
+    season, the household's own ratings. The SPA cannot import the ranking, so
+    it asks here and renders three cards instead of reimplementing the score.
+
+    Seeded by the date and not by chance: the row may not shuffle under a
+    reload, and tomorrow it should be a different three.
+    """
+
+    def get(self, request, *args, **kwargs):
+        space = _active_space(request.user)
+        day = _today()
+        if space is None:
+            return JsonResponse({"day": day.isoformat(), "results": []})
+        dishes = plan.pool([day], space)
+        ranked = plan.shortlists(dishes, [day], seed=day.isoformat())[day.isoformat()]
+        return JsonResponse({
+            "day": day.isoformat(),
+            "results": [
+                {
+                    "id": dish.recipe_id,
+                    "name": dish.name,
+                    "image": dish.image_url,
+                    "working_time": dish.working_time,
+                    "rating": float(dish.rating) if dish.rating is not None else None,
+                }
+                for dish in ranked[:plan.OPTIONS_PER_DAY]
+            ],
+        })
 
 
 def _back(request, fallback: str) -> str:

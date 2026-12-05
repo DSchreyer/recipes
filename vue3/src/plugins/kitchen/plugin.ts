@@ -40,6 +40,21 @@ export const plugin: TandoorPlugin = {
             href: useDjangoUrls().getDjangoUrl('api/plugins/kitchen/gekocht/'),
         },
     ],
-    bottomNavigation: [],
+    // The drawer is desktop-only, so without this the picker and the cook
+    // history have no route at all on a phone.
+    bottomNavigation: [
+        {
+            component: VListItem,
+            prependIcon: 'fa-solid fa-utensils',
+            title: 'Recipe_Finder',
+            href: useDjangoUrls().getDjangoUrl('api/plugins/kitchen/'),
+        },
+        {
+            component: VListItem,
+            prependIcon: 'fa-solid fa-clock-rotate-left',
+            title: 'Gekocht',
+            href: useDjangoUrls().getDjangoUrl('api/plugins/kitchen/gekocht/'),
+        },
+    ],
     userNavigation: [],
 }

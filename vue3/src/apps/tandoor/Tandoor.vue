@@ -99,6 +99,10 @@
                 <v-icon icon="fa-fw fas fa-calendar-alt"></v-icon>
             </v-btn>
 
+            <v-btn value="plan" :href="djangoUrl('api/plugins/kitchen/plan')">
+                <v-icon icon="fa-fw fa-solid fa-clipboard-list"></v-icon>
+            </v-btn>
+
             <v-btn value="nearby" to="/shopping">
                 <v-icon icon="fa-fw fas fa-shopping-cart"></v-icon>
             </v-btn>
@@ -136,6 +140,7 @@ import {isSpaceAboveLimit} from "@/utils/logic_utils";
 import {useTitle} from "@vueuse/core";
 import HelpDialog from "@/components/dialogs/HelpDialog.vue";
 import {useNavigation} from "@/composables/useNavigation.ts";
+import {useDjangoUrls} from "@/composables/useDjangoUrls";
 import {useRouter} from "vue-router";
 import {useI18n} from "vue-i18n";
 import MenuUserInfo from "@/components/display/MenuUserInfo.vue";
@@ -143,6 +148,7 @@ import {AuthenticationCurrentSessionApi} from "@/authapi";
 import {ErrorMessageType, useMessageStore} from "@/stores/MessageStore.ts";
 
 const {lgAndUp} = useDisplay()
+const {getDjangoUrl: djangoUrl} = useDjangoUrls()
 const {t} = useI18n()
 
 const title = useTitle()

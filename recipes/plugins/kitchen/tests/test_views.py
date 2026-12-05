@@ -690,6 +690,20 @@ def test_an_old_cuisine_bookmark_still_answers(kitchen):
     assert 'Curry' not in body
 
 
+def test_the_home_screen_asks_for_three_dinners(kitchen):
+    """The SPA cannot import the ranking, so it reads three dishes as JSON."""
+    client, space = kitchen
+    for index in range(5):
+        _kitchen(space, f'Abendessen {index}', ['Rezeptkategorie::Hauptgericht'])
+
+    response = client.get('/api/plugins/kitchen/suggest/')
+
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body['results']) == 3
+    assert set(body['results'][0]) == {'id', 'name', 'image', 'working_time', 'rating'}
+
+
 def test_the_grid_is_one_scroll_not_a_page(kitchen):
     """The header counts the pool and the first page is PAGE_SIZE cards; the end
     of the page says there is more rather than hiding it behind a link."""
