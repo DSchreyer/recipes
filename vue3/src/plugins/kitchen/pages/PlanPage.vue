@@ -310,6 +310,9 @@ onMounted(async () => {
     try {
         state.value = await read(days, String(route.query.seed ?? ""), String(route.query.re ?? ""))
         if (state.value.seed || days.length) await router.replace({name: "KitchenPlanPage", query: query()})
+        // Opening the planner and being told to ask for suggestions is a click
+        // for nothing: the first visit rolls the four default days itself.
+        if (state.value.needs_seed) await act("roll")
     } catch (e) {
         message.value = "Die Küche antwortet gerade nicht."
         state.value = {days: [], count: 0, presets: [], picker: [], seed: "", re: "", needs_seed: true}
