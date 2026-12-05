@@ -558,6 +558,22 @@ def _number(value) -> str:
     return str(int(round(number))) if number == round(number) else f"{number:g}".replace(".", ",")
 
 
+def nutrition_for(space, recipe_ids: list[int]) -> dict[int, dict]:
+    """The numbers for dishes that are already planned.
+
+    A fixed day showed its name and nothing else, so the household could not
+    compare what it had chosen with what it was being offered.
+    """
+    if not recipe_ids or space is None:
+        return {}
+    conversions = _conversions()
+    rows = (Recipe.objects.filter(space=space, pk__in=recipe_ids)
+            .prefetch_related("steps__ingredients__unit",
+                              Prefetch("steps__ingredients__food__properties",
+                                       queryset=Property.objects.select_related("property_type"))))
+    return {r.pk: _nutrition(r, conversions) for r in rows}
+
+
 def detail(space, recipe_ids: list[int]) -> dict[int, dict]:
     """What the popup shows: the description, the ingredient list, the yield.
 

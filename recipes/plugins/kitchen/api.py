@@ -32,6 +32,7 @@ def _state(request, days, seed: str, overrides: str, filters: plan.Filters | Non
         picks = plan.offers(days, space, plan.seeds_for(days, seed, overrides), exclude,
                             filters=filters)
     details = plan.detail(space, [d.recipe_id for group in picks.values() for d in group]) if picks else {}
+    fixed = plan.nutrition_for(space, [v["recipe_id"] for v in standing.values() if v.get("recipe_id")])
     rows = []
     for day in days:
         iso = day.isoformat()
@@ -41,7 +42,9 @@ def _state(request, days, seed: str, overrides: str, filters: plan.Filters | Non
             "label": plan.day_label(day),
             "weekday": day.strftime("%A"),
             "planned": ({"title": found.get("title"), "recipe_id": found.get("recipe_id"),
-                         "servings": int(found["servings"]) if found.get("servings") else None}
+                         "servings": int(found["servings"]) if found.get("servings") else None,
+                         "nutrition": (fixed[found["recipe_id"]].as_dict()
+                                       if found.get("recipe_id") in fixed and fixed[found["recipe_id"]] else None)}
                         if found else None),
             "dishes": [{"id": dish.recipe_id, "name": dish.name, "image": dish.image_url,
                         "axes": list(dish.axes), "minutes": dish.minutes,

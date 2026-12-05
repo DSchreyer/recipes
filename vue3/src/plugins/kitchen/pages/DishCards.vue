@@ -212,9 +212,9 @@ const de = (value: number) => String(value).replace(".", ",")
     flex-wrap: wrap;
     gap: 0.15rem 0.45rem;
     margin: 0 0 0.35rem;
-    font-size: 0.72rem;
+    font-size: 0.74rem;
     font-variant-numeric: tabular-nums;
-    color: rgba(var(--v-theme-on-surface), 0.72);
+    color: rgba(var(--v-theme-on-surface), 0.8);
 }
 
 .dish__nut > * + *::before {

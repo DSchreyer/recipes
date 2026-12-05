@@ -59,6 +59,7 @@
                         <v-btn :value="45" size="small">≤ 45</v-btn>
                     </v-btn-toggle>
                 </div>
+                <span class="filters__legend">FD = Gramm Protein je 100 kcal</span>
                 <v-text-field v-model="filters.q" class="filters__q" density="compact" variant="outlined"
                               hide-details clearable prepend-inner-icon="fa-solid fa-magnifying-glass"
                               placeholder="Stichwort — z. B. Linsen, Ofengemüse" @update:model-value="queueSearch"></v-text-field>
@@ -107,6 +108,11 @@
                             {{ day.planned.title }}
                         </router-link>
                         <span v-if="day.planned.servings" class="set__servings">{{ day.planned.servings }} Portionen</span>
+                        <span v-if="day.planned.nutrition" class="set__nut">
+                            FD {{ de(day.planned.nutrition.fd) }} ·
+                            {{ day.planned.nutrition.kcal }} kcal ·
+                            {{ Math.round(day.planned.nutrition.protein) }} g Protein
+                        </span>
                         <div class="set__tools">
                             <v-btn variant="text" size="small"
                                    :to="{name: 'RecipeViewPage', params: {id: day.planned.recipe_id}}">Rezept
@@ -212,6 +218,7 @@ interface Planned {
     title: string | null
     recipe_id: number | null
     servings: number | null
+    nutrition?: { fd: number, kcal: number, protein: number } | null
 }
 
 interface Day {
@@ -271,6 +278,7 @@ const dowShort = (iso: string) => parts(iso).dow.slice(0, 2)
 const dayNumber = (iso: string) => parts(iso).day
 const dowLong = (iso: string) => parts(iso).dow
 const dateLong = (iso: string) => `${parts(iso).day}. ${parts(iso).month}`
+const de = (value: number) => String(value).replace(".", ",")
 
 function query() {
     if (!state.value) return {}
@@ -570,6 +578,12 @@ onMounted(async () => {
     min-width: 2.6rem;
 }
 
+.filters__legend {
+    font-size: 0.66rem;
+    color: rgba(var(--v-theme-on-surface), 0.5);
+    letter-spacing: 0.02em;
+}
+
 .filters__q {
     flex: 1 1 14rem;
     max-width: 22rem;
@@ -683,6 +697,12 @@ onMounted(async () => {
     font-variant-numeric: tabular-nums;
 }
 
+.set__nut {
+    font-size: 0.72rem;
+    color: rgba(var(--v-theme-on-surface), 0.66);
+    font-variant-numeric: tabular-nums;
+}
+
 .set__tools {
     margin-left: auto;
     display: flex;
@@ -749,7 +769,13 @@ onMounted(async () => {
         height: 42px !important;
     }
 
-    .set__tools {
+    .set__nut {
+    font-size: 0.72rem;
+    color: rgba(var(--v-theme-on-surface), 0.66);
+    font-variant-numeric: tabular-nums;
+}
+
+.set__tools {
         margin-left: 0;
     }
 }
