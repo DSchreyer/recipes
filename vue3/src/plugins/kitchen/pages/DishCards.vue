@@ -18,7 +18,7 @@
                         <span v-if="dish.minutes" class="dish__min">{{ dish.minutes }}</span>
                         <span v-for="tag in dish.axes.slice(0, 2)" :key="tag" class="dish__tag">{{ tag }}</span>
                     </p>
-                    <v-btn block variant="tonal" color="primary" size="small"
+                    <v-btn block variant="flat" color="primary" size="small"
                            :loading="busy === 'lock-' + day.iso + '-' + dish.id"
                            @click="$emit('lock', day.iso, dish.id, swap)">{{ swap ? 'Tauschen' : 'Einplanen' }}
                     </v-btn>

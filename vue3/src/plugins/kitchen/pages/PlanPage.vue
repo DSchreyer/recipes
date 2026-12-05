@@ -50,7 +50,7 @@
                     <v-btn variant="text" size="small" prepend-icon="fa-solid fa-shuffle" :loading="busy === 'roll'"
                            @click="act('roll')">Alles neu
                     </v-btn>
-                    <v-btn color="primary" size="small" variant="tonal" prepend-icon="fa-solid fa-cart-shopping"
+                    <v-btn color="primary" size="small" variant="flat" prepend-icon="fa-solid fa-cart-shopping"
                            :disabled="standing === 0" :loading="busy === 'shopping'" @click="act('shopping')">
                         Auf die Einkaufsliste
                     </v-btn>
@@ -104,7 +104,7 @@
                 <!-- open: three dishes, one tap -->
                 <div v-else-if="state.needs_seed" class="empty">
                     <p>Für {{ state.days.length === 1 ? 'diesen Tag' : 'diese Tage' }} gibt es noch keine Vorschläge.</p>
-                    <v-btn color="primary" variant="tonal" size="small" :loading="busy === 'roll'" @click="act('roll')">
+                    <v-btn color="primary" variant="flat" size="small" :loading="busy === 'roll'" @click="act('roll')">
                         Drei Gerichte je Tag holen
                     </v-btn>
                 </div>
