@@ -38,32 +38,42 @@
                 </v-btn>
             </div>
 
-            <!-- what the household wants, before the ranking runs -->
-            <div class="filters">
-                <v-btn class="filter" density="compact" size="small"
-                       :variant="filters.protein ? 'flat' : 'outlined'"
-                       :color="filters.protein ? 'primary' : undefined"
-                       :aria-pressed="filters.protein" prepend-icon="fa-solid fa-dumbbell"
-                       @click="setFilter('protein', !filters.protein)">Proteinreich</v-btn>
-                <v-btn class="filter" density="compact" size="small"
-                       :variant="filters.veg ? 'flat' : 'outlined'"
-                       :color="filters.veg ? 'primary' : undefined"
-                       :aria-pressed="filters.veg" prepend-icon="fa-solid fa-leaf"
-                       @click="setFilter('veg', !filters.veg)">Vegetarisch</v-btn>
-                <div class="filters__time">
-                    <span class="filters__label">Zeit</span>
-                    <v-btn-toggle :model-value="filters.max" density="compact" variant="outlined"
-                                  divided mandatory color="primary" @update:model-value="setMax">
-                        <v-btn :value="0" size="small">egal</v-btn>
-                        <v-btn :value="30" size="small">≤ 30</v-btn>
-                        <v-btn :value="45" size="small">≤ 45</v-btn>
-                    </v-btn-toggle>
-                </div>
-                <span class="filters__legend">FD = Gramm Protein je 100 kcal</span>
-                <v-text-field v-model="filters.q" class="filters__q" density="compact" variant="outlined"
-                              hide-details clearable prepend-inner-icon="fa-solid fa-magnifying-glass"
-                              placeholder="Stichwort — z. B. Linsen, Ofengemüse" @update:model-value="queueSearch"></v-text-field>
-            </div>
+            <!-- What the household wants, before the ranking runs. One quiet
+                 strip: name, the two diet switches, time, how many dishes are
+                 left, and the search. -->
+            <section class="pre">
+                <span class="pre__label">Vorauswahl</span>
+
+                <v-chip class="pre__chip" :model-value="filters.protein" filter size="small"
+                        prepend-icon="fa-solid fa-dumbbell"
+                        @update:model-value="setFilter('protein', $event as boolean)">Proteinreich
+                </v-chip>
+                <v-chip class="pre__chip" :model-value="filters.veg" filter size="small"
+                        prepend-icon="fa-solid fa-leaf"
+                        @update:model-value="setFilter('veg', $event as boolean)">Vegetarisch
+                </v-chip>
+
+                <span class="pre__sep"></span>
+
+                <span class="pre__sub">Zeit</span>
+                <v-btn-toggle class="seg" :model-value="filters.max" density="compact"
+                              variant="text" mandatory divided @update:model-value="setMax">
+                    <v-btn :value="0" size="small">egal</v-btn>
+                    <v-btn :value="30" size="small">≤ 30 Min</v-btn>
+                    <v-btn :value="45" size="small">≤ 45 Min</v-btn>
+                </v-btn-toggle>
+
+                <v-text-field v-model="filters.q" class="pre__q" density="compact" variant="solo-filled"
+                              flat hide-details clearable prepend-inner-icon="fa-solid fa-magnifying-glass"
+                              placeholder="Gericht oder Zutat" @update:model-value="queueSearch"/>
+
+                <span v-if="state.pool" class="pre__count" :class="{'pre__count--none': !state.pool.matched}">
+                    {{ state.pool.matched }} von {{ state.pool.total }} Gerichten
+                </span>
+                <v-btn v-if="hasFilters" class="pre__reset" variant="text" size="small"
+                       prepend-icon="fa-solid fa-xmark" @click="resetFilters">Zurücksetzen
+                </v-btn>
+            </section>
 
             <v-sheet class="plan__bar" color="transparent">
                 <p class="plan__count">
@@ -236,6 +246,7 @@ interface PlanState {
     seed: string
     re: string
     filters: PlanFilters
+    pool?: { total: number, matched: number }
     needs_seed: boolean
     ok?: boolean
     message?: string
@@ -343,6 +354,14 @@ async function send(body: Record<string, unknown>, key: string) {
 }
 
 const selected = () => state.value?.days.map(d => d.iso) ?? []
+
+function resetFilters() {
+    filters.protein = false
+    filters.veg = false
+    filters.max = 0
+    filters.q = ""
+    reload()
+}
 
 function setFilter(key: "protein" | "veg", value: boolean) {
     filters[key] = value
@@ -546,47 +565,105 @@ onMounted(async () => {
 
 /* ── the pre-selection ─────────────────────────────────────────────── */
 
-.filters {
+.pre {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem 0.6rem;
-    margin-top: 0.85rem;
+    gap: 0.45rem 0.8rem;
+    margin-top: 0.9rem;
+    padding: 0.55rem 0;
+    border-top: 1px solid rgba(var(--v-theme-on-surface), 0.1);
+    border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.1);
 }
 
-.filter {
-    text-transform: none;
-    letter-spacing: 0;
-}
-
-.filters__time {
-    display: flex;
-    align-items: center;
-    gap: 0.35rem;
-}
-
-.filters__label {
-    font-size: 0.65rem;
-    letter-spacing: 0.1em;
+.pre__label {
+    font-size: 0.62rem;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: rgba(var(--v-theme-on-surface), 0.55);
+    color: rgba(var(--v-theme-on-surface), 0.5);
 }
 
-.filters__time .v-btn {
+.pre__chip {
     text-transform: none;
     letter-spacing: 0;
-    min-width: 2.6rem;
+    font-size: 0.78rem;
 }
 
-.filters__legend {
-    font-size: 0.66rem;
+.pre__sep {
+    width: 1px;
+    height: 20px;
+    background: rgba(var(--v-theme-on-surface), 0.14);
+    margin: 0 0.15rem;
+}
+
+.pre__sub {
+    font-size: 0.62rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
     color: rgba(var(--v-theme-on-surface), 0.5);
-    letter-spacing: 0.02em;
 }
 
-.filters__q {
-    flex: 1 1 14rem;
-    max-width: 22rem;
+.seg {
+    background: rgba(var(--v-theme-on-surface), 0.06);
+    border-radius: 999px;
+    padding: 2px;
+}
+
+.seg .v-btn {
+    text-transform: none;
+    letter-spacing: 0;
+    min-width: 3.6rem;
+    border-radius: 999px !important;
+    font-size: 0.76rem;
+}
+
+.pre__q {
+    flex: 1 1 11rem;
+    max-width: 19rem;
+    min-width: 10rem;
+}
+
+.pre__q .v-field {
+    border-radius: 999px;
+    font-size: 0.82rem;
+    min-height: 34px;
+}
+
+.pre__count {
+    margin-left: auto;
+    font-size: 0.7rem;
+    font-variant-numeric: tabular-nums;
+    color: rgba(var(--v-theme-on-surface), 0.55);
+    white-space: nowrap;
+}
+
+.pre__count--none {
+    color: rgb(var(--v-theme-error));
+}
+
+.pre__reset {
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 0.76rem;
+}
+
+@media (max-width: 760px) {
+    .pre {
+        gap: 0.45rem 0.6rem;
+    }
+
+    .pre__sep {
+        display: none;
+    }
+
+    .pre__q {
+        flex: 1 1 100%;
+        max-width: none;
+    }
+
+    .pre__count {
+        margin-left: 0;
+    }
 }
 
 .plan__bar {

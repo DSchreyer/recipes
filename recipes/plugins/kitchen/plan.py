@@ -489,7 +489,8 @@ def seeds_for(days: list[date], base: str, overrides: str = "") -> dict[str, str
 
 def offers(days: list[date], space, seeds: dict[str, str],
            exclude: set[int] | None = None,
-           filters: "Filters | None" = None) -> dict[str, list[Dish]]:
+           filters: "Filters | None" = None,
+           stats: dict | None = None) -> dict[str, list[Dish]]:
     """Three dishes per day, from the ranking above.
 
     The ranking is the engine, not a fallback. Measured 2026-12-03: asking the
@@ -499,8 +500,15 @@ def offers(days: list[date], space, seeds: dict[str, str],
     pipeline, not on the click that draws three cards.
     """
     dishes = pool(days, space)
+    if stats is not None:
+        stats["total"] = len(dishes)
     if filters is not None and filters.active:
         dishes = [d for d in dishes if filters.matches(d)]
+    if stats is not None:
+        # The row has to say what the switches cost: "115 of 199" is the
+        # difference between a filter that works and one that silently eats
+        # the plan.
+        stats["matched"] = len(dishes)
     by_id = {d.recipe_id: d for d in dishes}
     taken = set(exclude or ())
     out: dict[str, list[Dish]] = {}

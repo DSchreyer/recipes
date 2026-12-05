@@ -27,10 +27,11 @@ def _state(request, days, seed: str, overrides: str, filters: plan.Filters | Non
     space = _active_space(request.user)
     standing = plan.planned(space, days) if space else {}
     picks: dict = {}
+    pool_stats: dict = {}
     if seed and space is not None:
         exclude = {v["recipe_id"] for v in standing.values() if v.get("recipe_id")}
         picks = plan.offers(days, space, plan.seeds_for(days, seed, overrides), exclude,
-                            filters=filters)
+                            filters=filters, stats=pool_stats)
     details = plan.detail(space, [d.recipe_id for group in picks.values() for d in group]) if picks else {}
     fixed = plan.nutrition_for(space, [v["recipe_id"] for v in standing.values() if v.get("recipe_id")])
     rows = []
@@ -73,6 +74,7 @@ def _state(request, days, seed: str, overrides: str, filters: plan.Filters | Non
         "seed": seed,
         "re": overrides,
         "filters": (filters or plan.Filters()).as_dict(),
+        "pool": pool_stats,
         "needs_seed": not seed,
     }
 
