@@ -84,10 +84,20 @@
         </section>
 
         <section v-if="added.length" class="today__section">
-            <h2 class="today__h2">Neu in der Sammlung</h2>
+            <h2 class="today__h2">
+                Neu in der Sammlung
+                <span v-if="addedTotal" class="today__count">{{ added.length }} / {{ addedTotal }}</span>
+            </h2>
             <div class="today__grid">
                 <book-recipe-tile v-for="recipe in added" :key="recipe.id" :recipe="recipe"
                                   :meta="addedLabel(recipe)"></book-recipe-tile>
+            </div>
+            <!-- the shelf keeps going: one sentinel at its foot pulls the next page -->
+            <div ref="addedSentinel" class="today__more">
+                <span v-if="addedBusy" class="today__more-text">lädt …</span>
+                <span v-else-if="addedDone" class="today__more-text today__more-text--end">
+                    {{ added.length }} Rezepte, das war es.
+                </span>
             </div>
         </section>
 
@@ -100,7 +110,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, onMounted, ref} from "vue";
+import {computed, onMounted, onUnmounted, ref, watch} from "vue";
 import {useRouter} from "vue-router";
 import {DateTime} from "luxon";
 import {ApiApi, MealPlan, RecipeOverview} from "@/openapi";
@@ -202,18 +212,59 @@ function loadCooked() {
     })
 }
 
+/**
+ * The collection keeps arriving while the page is read — 24 a page, newest
+ * first, until the library runs out. The two curated rows above it stay exactly
+ * as they were: they are the reason to open the page, not its length.
+ */
+const ADDED_PAGE_SIZE = 24
+const addedTotal = ref(0)
+const addedPage = ref(0)
+const addedDone = ref(false)
+const addedBusy = ref(false)
+const addedSentinel = ref<HTMLElement | null>(null)
+
 function loadAdded() {
-    api.apiRecipeList({sortOrder: '-created_at', pageSize: 8}).then((r) => {
-        added.value = (r.results as RecipeOverview[]).slice(0, 8)
+    if (addedBusy.value || addedDone.value) { return }
+    addedBusy.value = true
+    const page = addedPage.value + 1
+    api.apiRecipeList({sortOrder: '-created_at', pageSize: ADDED_PAGE_SIZE, page}).then((r) => {
+        const rows = (r.results as RecipeOverview[]) ?? []
+        const seen = new Set(added.value.map((recipe) => recipe.id))
+        added.value = added.value.concat(rows.filter((recipe) => !seen.has(recipe.id)))
+        addedPage.value = page
+        addedTotal.value = r.count ?? added.value.length
+        // `next` is the server's own answer to "is there another page": a page
+        // shorter than the size proves nothing while the server caps at 100.
+        addedDone.value = !r.next || rows.length === 0
     }).catch(() => {
-        added.value = []
+        // A failed page is not the end of the library, but there is nothing
+        // more to ask for until the reader reloads.
+        addedDone.value = true
+    }).finally(() => {
+        addedBusy.value = false
     })
 }
 
+/** the same one-screen-ahead rule as the search grid */
+let addedObserver: IntersectionObserver | null = null
 onMounted(() => {
     loadPlan()
     loadCooked()
     loadAdded()
+
+    addedObserver = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) { loadAdded() }
+    }, {rootMargin: '800px 0px'})
+    watch(addedSentinel, (element) => {
+        addedObserver?.disconnect()
+        if (element) { addedObserver?.observe(element) }
+    }, {immediate: true})
+})
+
+onUnmounted(() => {
+    addedObserver?.disconnect()
+    addedObserver = null
 })
 </script>
 
@@ -286,6 +337,22 @@ onMounted(() => {
     letter-spacing: .12em;
     text-transform: uppercase;
     color: rgba(var(--v-theme-on-surface), .55);
+}
+
+.today__more {
+    padding: 1.1rem 0 .25rem;
+    text-align: center;
+}
+
+.today__more-text {
+    font-size: .78rem;
+    color: rgba(var(--v-theme-on-surface), .45);
+}
+
+.today__more-text--end {
+    border-top: 1px solid rgba(var(--v-theme-on-surface), .08);
+    display: block;
+    padding-top: .9rem;
 }
 
 .today__count {
