@@ -281,7 +281,7 @@ const MODES: { value: string, label: string, icon: string }[] = [
     {value: "protein", label: "Viel Protein", icon: "fa-solid fa-dumbbell"},
     {value: "veg", label: "Vegetarisch", icon: "fa-solid fa-leaf"},
     {value: "quick", label: "Schnell", icon: "fa-solid fa-bolt"},
-    {value: "weekend", label: "Wochenende", icon: "fa-solid fa-wine-glass"},
+    {value: "fish", label: "Fisch", icon: "fa-solid fa-fish"},
 ]
 const shown = ref<DishRow | null>(null)
 const shownIso = ref<string>("")

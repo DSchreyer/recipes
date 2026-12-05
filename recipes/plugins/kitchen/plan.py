@@ -89,7 +89,7 @@ MODES = {
     "protein": "Viel Protein",
     "veg": "Vegetarisch",
     "quick": "Schnell",
-    "weekend": "Wochenende",
+    "fish": "Fisch",
 }
 MODE_DEFAULT = "mix"
 MIX_ROLES = (("protein", "Viel Protein"), ("veg", "Vegetarisch"), ("quick", "Schnell"))
@@ -249,7 +249,7 @@ class Filters:
             return False
         if self.mode == "quick" and not _is_quick(dish):
             return False
-        if self.mode == "weekend" and not _is_weekend(dish):
+        if self.mode == "fish" and not _is_fish(dish):
             return False
         if self.max_minutes and dish.working_time and dish.working_time > self.max_minutes:
             return False
@@ -267,8 +267,17 @@ def _is_quick(dish: "Dish") -> bool:
     return 0 < dish.working_time <= FAST_MINUTES
 
 
-def _is_weekend(dish: "Dish") -> bool:
-    return dish.effort == "Wochenende" or dish.working_time > LONG_MINUTES
+FISH_MAINS = frozenset({"Fisch", "Meeresfrüchte", "Fisch & Meeresfrüchte"})
+
+
+def _is_fish(dish: "Dish") -> bool:
+    """Daniel picked this over a *Wochenende* button on 2026-12-05.
+
+    `Hauptzutat` is the honest test; the name is the fallback for the dishes
+    filed before the taxonomy, because a *Bacalhau* is a fish whether or not
+    somebody remembered to tag it.
+    """
+    return dish.main in FISH_MAINS or "fisch" in dish.name.lower()
 
 
 def filters_from(data) -> Filters:
