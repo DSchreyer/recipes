@@ -75,7 +75,7 @@
 
                 <!-- decided: the answer takes the room, the candidates fold away -->
                 <div v-if="day.planned && day.planned.recipe_id" class="set">
-                    <p class="set__label">Steht</p>
+                    <p class="set__label">Festgelegt</p>
                     <div class="set__row">
                         <router-link class="set__name" :to="{name: 'RecipeViewPage', params: {id: day.planned.recipe_id}}">
                             {{ day.planned.title }}
