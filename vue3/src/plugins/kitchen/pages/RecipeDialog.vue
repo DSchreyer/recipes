@@ -52,7 +52,7 @@
                     <p class="nut__note">
                         Aus {{ dish.nutrition.covered }} von {{ dish.nutrition.total }} Zutaten gerechnet<template
                         v-if="dish.nutrition.covered < dish.nutrition.total"> — der Rest ist ohne Mengenangabe in Gramm</template>.
-                        Ganzes Rezept: {{ dish.nutrition.protein_total }} g Protein bei {{ dish.nutrition.kcal_total }} kcal.
+                        Ganzes Rezept: {{ de(dish.nutrition.protein_total) }} g Protein bei {{ dish.nutrition.kcal_total }} kcal.
                     </p>
                 </section>
 
