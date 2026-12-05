@@ -497,6 +497,13 @@ def offers(days: list[date], space, seeds: dict[str, str],
     return out
 
 
+def _number(value) -> str:
+    """500 stays 500. Stripping ".rstrip('0')" off a formatted string once turned
+    a bottle of wine into five millilitres, which the popup then printed."""
+    number = float(value)
+    return str(int(round(number))) if number == round(number) else f"{number:g}"
+
+
 def detail(space, recipe_ids: list[int]) -> dict[int, dict]:
     """What the popup shows: the description, the ingredient list, the yield.
 
@@ -517,9 +524,9 @@ def detail(space, recipe_ids: list[int]) -> dict[int, dict]:
                     continue
                 amount = ""
                 if item.amount and item.unit is not None:
-                    amount = f"{item.amount.normalize():f}".rstrip("0").rstrip(".") + " " + item.unit.name
+                    amount = f"{_number(item.amount)} {item.unit.name}"
                 elif item.amount:
-                    amount = f"{item.amount.normalize():f}".rstrip("0").rstrip(".")
+                    amount = _number(item.amount)
                 name = item.food.name if item.food else (item.note or item.original_text or "")
                 if not name:
                     continue

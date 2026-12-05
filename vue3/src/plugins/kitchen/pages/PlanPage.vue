@@ -68,7 +68,7 @@
                 <p class="plan__count">
                     <strong>{{ state.days.length }}</strong> {{ state.days.length === 1 ? 'Tag' : 'Tage' }}
                     <span class="dot">·</span>
-                    <strong>{{ offers }}</strong> Vorschläge
+                    <strong>{{ offers }}</strong> {{ offers === 1 ? 'Vorschlag' : 'Vorschläge' }}
                     <span class="dot">·</span>
                     <strong>{{ standing }}</strong> festgelegt
                 </p>
@@ -136,7 +136,15 @@
                     </v-btn>
                 </div>
 
-                <dish-cards v-else :day="day" :busy="busy" @lock="lock" @open="open"></dish-cards>
+                <template v-else>
+                    <dish-cards :day="day" :busy="busy" @lock="lock" @open="open"></dish-cards>
+                    <!-- A filter that leaves a day empty is still an answer: the
+                         household should see which wish was too narrow, not a gap. -->
+                    <p v-if="!day.dishes.length" class="noff">
+                        Nichts in der Bibliothek passt zu dieser Vorauswahl.
+                        <template v-if="hasFilters">Nimm eine Bedingung heraus.</template>
+                    </p>
+                </template>
 
                 <!-- one sentence becomes a recipe, for this day -->
                 <form class="wish" @submit.prevent="sendWish(day.iso, !!day.planned)">
@@ -248,6 +256,7 @@ const wishText = reactive<Record<string, string>>({})
 
 const offers = computed(() => state.value?.days.reduce((n, d) => n + d.dishes.length, 0) ?? 0)
 const standing = computed(() => state.value?.days.filter(d => d.planned && d.planned.recipe_id).length ?? 0)
+const hasFilters = computed(() => filters.protein || filters.veg || filters.max > 0 || !!filters.q.trim())
 
 const DOW = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
@@ -709,6 +718,12 @@ onMounted(async () => {
 .wish__hint {
     font-size: 0.72rem;
     color: rgba(var(--v-theme-on-surface), 0.55);
+}
+
+.noff {
+    margin: 0.6rem 0 0;
+    font-size: 0.85rem;
+    color: rgba(var(--v-theme-on-surface), 0.62);
 }
 
 .empty {
