@@ -44,14 +44,21 @@
             <section class="pre">
                 <span class="pre__label">Vorauswahl</span>
 
-                <v-chip class="pre__chip" :model-value="filters.protein" filter size="small"
-                        prepend-icon="fa-solid fa-dumbbell"
-                        @update:model-value="setFilter('protein', $event as boolean)">Proteinreich
-                </v-chip>
-                <v-chip class="pre__chip" :model-value="filters.veg" filter size="small"
-                        prepend-icon="fa-solid fa-leaf"
-                        @update:model-value="setFilter('veg', $event as boolean)">Vegetarisch
-                </v-chip>
+                <!-- v-btn, not v-chip: VChip renders as an empty comment in this
+                     app's Vuetify setup, and a switch that does not draw is worse
+                     than a plain one that does. -->
+                <v-btn class="pre__chip" :class="{'pre__chip--on': filters.protein}" rounded="pill"
+                       :variant="filters.protein ? 'tonal' : 'outlined'"
+                       :color="filters.protein ? 'primary' : undefined" size="small"
+                       :prepend-icon="filters.protein ? 'fa-solid fa-check' : 'fa-solid fa-dumbbell'"
+                       :aria-pressed="filters.protein"
+                       @click="setFilter('protein', !filters.protein)">Proteinreich</v-btn>
+                <v-btn class="pre__chip" :class="{'pre__chip--on': filters.veg}" rounded="pill"
+                       :variant="filters.veg ? 'tonal' : 'outlined'"
+                       :color="filters.veg ? 'primary' : undefined" size="small"
+                       :prepend-icon="filters.veg ? 'fa-solid fa-check' : 'fa-solid fa-leaf'"
+                       :aria-pressed="filters.veg"
+                       @click="setFilter('veg', !filters.veg)">Vegetarisch</v-btn>
 
                 <span class="pre__sep"></span>
 
@@ -587,6 +594,17 @@ onMounted(async () => {
     text-transform: none;
     letter-spacing: 0;
     font-size: 0.78rem;
+    height: 32px !important;
+    border-color: rgba(var(--v-theme-on-surface), 0.22) !important;
+}
+
+.pre__chip--on {
+    border-color: transparent !important;
+    font-weight: 500;
+}
+
+.pre__chip--on .v-icon {
+    opacity: 0.9;
 }
 
 .pre__sep {
