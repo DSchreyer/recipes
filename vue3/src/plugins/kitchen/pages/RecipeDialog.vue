@@ -78,8 +78,12 @@
                     <p class="ing__head">Zubereitung</p>
                     <ol class="steps__list">
                         <li v-for="(step, index) in dish.steps" :key="index">
-                            <p v-if="step.header" class="steps__header">{{ step.header }}</p>
-                            <p class="steps__text">{{ step.text }}</p>
+                            <!-- one wrapper: the number is the grid's first column,
+                                 so the header must not be a second child of the row -->
+                            <div>
+                                <p v-if="step.header" class="steps__header">{{ step.header }}</p>
+                                <p class="steps__text">{{ step.text }}</p>
+                            </div>
                         </li>
                     </ol>
                 </section>
