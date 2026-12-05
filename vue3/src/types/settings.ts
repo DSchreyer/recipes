@@ -23,6 +23,8 @@ export type DeviceSettings = {
     search_itemsPerPage: number,
     search_viewMode: 'table'|'grid',
     search_visibleFilters: String[],
+    /** the shelf shows the dishes only; on = technique and pantry sheets are included */
+    library_showBasics: boolean,
 
     start_showMealPlan: boolean,
 

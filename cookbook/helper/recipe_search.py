@@ -72,6 +72,8 @@ class SearchParams:
     steps: list | str | None = None
     units: list | str | None = None
     internal: bool | None = None
+    # 'hide' / 'only' — the technique and pantry sheets (Grundlagen) versus the dishes
+    basics: str | None = None
     sort_order: list | str | None = None
     random: bool = False
     new: bool = False
@@ -128,6 +130,7 @@ class SearchParams:
             steps=params.get('steps', None),
             units=params.get('units', None),
             internal=str2bool(params.get('internal', None)),
+            basics=params.get('basics', None) if params.get('basics', None) in ('hide', 'only') else None,
             sort_order=sort_order,
             random=random,
             new=str2bool(params.get('new', False)),
@@ -284,6 +287,7 @@ class RecipeSearch:
             and_not=params.keywords['and_not'],
             include_children=params.include_children,
         )
+        qs = qs.by_basics(params.basics)
         qs = qs.by_foods(
             or_=params.foods['or'],
             and_=params.foods['and'],

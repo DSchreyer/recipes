@@ -7,6 +7,8 @@ from django.db.models import Avg, Case, Count, F, Max, OuterRef, Q, Subquery, Va
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+BASICS_KEYWORD = 'Rezepttyp::Grundlagen'
+
 DICTIONARY = {
     # TODO find custom dictionaries - maybe from here https://www.postgresql.org/message-id/CAF4Au4x6X_wSXFwsQYE8q5o0aQZANrvYjZJ8uOnsiHDnOVPPEg%40mail.gmail.com
     # 'hy': 'Armenian',
@@ -272,6 +274,25 @@ class RecipeQuerySet(models.QuerySet):
             return Q(steps__ingredients__food__in=food.get_descendants_and_self()) if include_children else Q(steps__ingredients__food=food)
 
         return self._entity_filter(or_, and_, or_not, and_not, q_or, q_and, resolve=resolve)
+
+    def by_basics(self, mode=None):
+        """The dishes themselves versus the technique and pantry sheets.
+
+        ``hide`` drops every recipe under ``Rezepttyp::Grundlagen`` (Gefrieren,
+        Salzen, Fonds, Sauerteig …), ``only`` keeps just those. The branch is
+        resolved by name so the browser never has to carry a keyword id, and a
+        space without one hides nothing and has no basics to show.
+        """
+        if mode not in ('hide', 'only'):
+            return self
+        from cookbook.models import Keyword
+        node = Keyword.objects.filter(name=BASICS_KEYWORD).first()
+        if node is None:
+            return self if mode == 'hide' else self.none()
+        ids = node.get_descendants_and_self()
+        if mode == 'hide':
+            return self.exclude(Q(keywords__in=ids))
+        return self.filter(Q(keywords__in=ids))
 
     def by_books(self, or_=None, and_=None, or_not=None, and_not=None):
 

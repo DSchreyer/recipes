@@ -108,6 +108,7 @@
             <h2 class="today__h2">
                 Neu in der Sammlung
                 <span v-if="addedTotal" class="today__count">{{ added.length }} / {{ addedTotal }}</span>
+                <recipe-scope-toggle class="today__scope"></recipe-scope-toggle>
             </h2>
             <div class="today__grid">
                 <book-recipe-tile v-for="recipe in added" :key="recipe.id" :recipe="recipe"
@@ -134,7 +135,9 @@ import {useDjangoUrls} from "@/composables/useDjangoUrls";
 import RecipeImage from "@/components/display/RecipeImage.vue";
 import BookRecipeTile from "@/components/display/BookRecipeTile.vue";
 import CookLogQuick from "@/components/display/CookLogQuick.vue";
+import RecipeScopeToggle from "@/components/display/RecipeScopeToggle.vue";
 import ModelEditDialog from "@/components/dialogs/ModelEditDialog.vue";
+import {useUserPreferenceStore} from "@/stores/UserPreferenceStore";
 
 const api = new ApiApi()
 const router = useRouter()
@@ -271,6 +274,8 @@ function loadCooked() {
  * as they were: they are the reason to open the page, not its length.
  */
 const ADDED_PAGE_SIZE = 24
+const prefs = useUserPreferenceStore()
+const showBasics = computed(() => prefs.deviceSettings.library_showBasics)
 const addedTotal = ref(0)
 const addedPage = ref(0)
 const addedDone = ref(false)
@@ -281,7 +286,13 @@ function loadAdded() {
     if (addedBusy.value || addedDone.value) { return }
     addedBusy.value = true
     const page = addedPage.value + 1
-    api.apiRecipeList({sortOrder: '-created_at', pageSize: ADDED_PAGE_SIZE, page}).then((r) => {
+    api.apiRecipeList({
+        sortOrder: '-created_at',
+        pageSize: ADDED_PAGE_SIZE,
+        page,
+        // the collection starts with the dishes; technique sheets are one flip away
+        basics: showBasics.value ? undefined : 'hide',
+    }).then((r) => {
         const rows = (r.results as RecipeOverview[]) ?? []
         const seen = new Set(added.value.map((recipe) => recipe.id))
         added.value = added.value.concat(rows.filter((recipe) => !seen.has(recipe.id)))
@@ -300,6 +311,15 @@ function loadAdded() {
         addedBusy.value = false
     })
 }
+
+/** a different scope is a different shelf, so the endless scroll starts over */
+watch(showBasics, () => {
+    added.value = []
+    addedPage.value = 0
+    addedTotal.value = 0
+    addedDone.value = false
+    loadAdded()
+})
 
 /** the same one-screen-ahead rule as the search grid */
 let addedObserver: IntersectionObserver | null = null
@@ -456,6 +476,13 @@ onUnmounted(() => {
 .idea__meta {
     font-size: .76rem;
     color: rgba(var(--v-theme-on-surface), .5);
+}
+
+.today__scope {
+    margin-left: auto;
+    /* the heading is a 0.74rem uppercase label; the control keeps its own type */
+    text-transform: none;
+    letter-spacing: 0;
 }
 
 .today__more {

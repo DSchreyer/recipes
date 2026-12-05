@@ -75,6 +75,7 @@
         </section>
 
         <div class="find__toolbar">
+            <recipe-scope-toggle class="find__scope"></recipe-scope-toggle>
             <v-btn-toggle v-model="viewMode" density="compact" variant="outlined" divided mandatory class="find__view">
                 <v-btn value="grid" icon="fa-solid fa-grip" :aria-label="$t('Cards')"></v-btn>
                 <v-btn value="table" icon="fa-solid fa-list" :aria-label="$t('Table')"></v-btn>
@@ -166,6 +167,9 @@
                     {{ debouncedQuery ? `Kein Rezept zu „${debouncedQuery}“.` : 'Keine Rezepte mit diesen Filtern.' }}
                 </p>
                 <div class="find__empty-actions">
+                    <v-btn v-if="!showBasics" variant="text" size="small" @click="revealBasics()">
+                        Grundlagen einblenden
+                    </v-btn>
                     <v-btn variant="text" size="small" @click="reset()">{{ $t('Reset') }}</v-btn>
                     <v-btn variant="text" size="small" :to="{name: 'RecipeWishPage'}">Rezept wünschen</v-btn>
                 </div>
@@ -234,6 +238,7 @@ import {EditorSupportedTypes} from "@/types/Models.ts";
 import BatchEditRecipeDialog from "@/components/dialogs/BatchEditRecipeDialog.vue";
 import VModelSelect from "@/components/inputs/VModelSelect.vue";
 import RecipeFilterBar, {RecipeFilterState} from "@/components/display/RecipeFilterBar.vue";
+import RecipeScopeToggle from "@/components/display/RecipeScopeToggle.vue";
 
 const {t} = useI18n()
 const router = useRouter()
@@ -290,15 +295,17 @@ const resultLabel = computed(() => {
     if (loading.value) return 'Suche läuft …'
     if (searchFailed.value) return 'Suche fehlgeschlagen'
     const total = tableItemCount.value
-    if (!total) return debouncedQuery.value ? `Nichts für „${debouncedQuery.value}“` : 'Keine Rezepte'
+    // a count is only honest with the scope it was counted in
+    const note = showBasics.value ? '' : ' · ohne Grundlagen'
+    if (!total) return (debouncedQuery.value ? `Nichts für „${debouncedQuery.value}“` : 'Keine Rezepte') + note
     const base = total === 1 ? '1 Rezept' : `${total} Rezepte`
     if (viewMode.value === 'grid') {
         // the grid grows, so the useful number is how many of them are already there
-        return recipes.value.length < total ? `${base} · ${recipes.value.length} gezeigt` : base
+        return recipes.value.length < total ? `${base} · ${recipes.value.length} gezeigt${note}` : base + note
     }
     const from = (page.value - 1) * pageSize.value + 1
     const to = Math.min(total, page.value * pageSize.value)
-    return `${base} · ${from}–${to}`
+    return `${base} · ${from}–${to}${note}`
 })
 
 /** how many filters are on, for the badge on the panel button */
@@ -406,6 +413,9 @@ function runSearch(pageNo: number, append: boolean) {
         query: debouncedQuery.value,
         page: pageNo,
         pageSize: pageSize.value,
+        // the shelf starts with the dishes; the toolbar toggle adds the technique
+        // and pantry sheets (Gefrieren, Salzen, Fonds …)
+        basics: showBasics.value ? undefined : 'hide',
     } as ApiRecipeListRequest
 
     useUserPreferenceStore().deviceSettings.search_itemsPerPage = pageSize.value
@@ -459,6 +469,11 @@ function runSearch(pageNo: number, append: boolean) {
         loadingMore.value = false
         if (!append) window.scrollTo({top: 0, behavior: 'smooth'})
     })
+}
+
+/** the empty state's way out: the recipe may be a technique sheet */
+function revealBasics() {
+    prefs.deviceSettings.library_showBasics = true
 }
 
 /** the next page, if there is one and we are not already fetching it */
@@ -1125,6 +1140,15 @@ const chipFilters = ref<RecipeFilterState>({
 /** the whole shelf, only to count what the chips may offer; filtering stays on the server */
 const library = ref<RecipeOverview[]>([])
 
+const prefs = useUserPreferenceStore()
+const showBasics = computed(() => prefs.deviceSettings.library_showBasics)
+
+/** a scope change is a different search, and the chip counts are counted again */
+watch(showBasics, () => {
+    loadLibrary()
+    searchRecipes({page: 1})
+})
+
 async function loadLibrary() {
     try {
         const api = new ApiApi()
@@ -1132,7 +1156,11 @@ async function loadLibrary() {
         // every chip ("Italien 10" for a node 38 recipes carry)
         const gathered: RecipeOverview[] = []
         for (let pageNo = 1; pageNo <= 20; pageNo++) {
-            const chunk = await api.apiRecipeList({pageSize: 100, page: pageNo})
+            const chunk = await api.apiRecipeList({
+                pageSize: 100,
+                page: pageNo,
+                basics: showBasics.value ? undefined : 'hide',
+            })
             gathered.push(...chunk.results)
             if (!chunk.next || chunk.results.length === 0) break
         }
@@ -1239,6 +1267,10 @@ watch(() => filters.value.sortOrder.modelValue, () => {
 
 .find__sort {
     max-width: 17rem;
+}
+
+.find__scope {
+    flex: none;
 }
 
 .find__view {

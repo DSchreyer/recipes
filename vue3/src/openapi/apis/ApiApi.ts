@@ -1137,6 +1137,7 @@ export interface ApiEnterpriseSocialRecipeListRequest {
     foodsAndNot?: Array<number>;
     foodsOr?: Array<number>;
     foodsOrNot?: Array<number>;
+    basics?: string;
     includeChildren?: boolean;
     internal?: boolean;
     keyword?: number;
@@ -2240,6 +2241,7 @@ export interface ApiRecipeListRequest {
     foodsAndNot?: Array<number>;
     foodsOr?: Array<number>;
     foodsOrNot?: Array<number>;
+    basics?: string;
     includeChildren?: boolean;
     internal?: boolean;
     keywords?: Array<number>;
@@ -7874,6 +7876,10 @@ export class ApiApi extends runtime.BaseAPI {
 
         if (requestParameters['keywordsOrNot'] != null) {
             queryParameters['keywords_or_not'] = requestParameters['keywordsOrNot'];
+        }
+
+        if (requestParameters['basics'] != null) {
+            queryParameters['basics'] = requestParameters['basics'];
         }
 
         if (requestParameters['makenow'] != null) {
@@ -17752,6 +17758,10 @@ export class ApiApi extends runtime.BaseAPI {
 
         if (requestParameters['keywordsOrNot'] != null) {
             queryParameters['keywords_or_not'] = requestParameters['keywordsOrNot'];
+        }
+
+        if (requestParameters['basics'] != null) {
+            queryParameters['basics'] = requestParameters['basics'];
         }
 
         if (requestParameters['makenow'] != null) {
