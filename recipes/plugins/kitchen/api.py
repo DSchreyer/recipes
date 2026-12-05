@@ -113,7 +113,19 @@ class PlanDataView(View):
                 if recipe is None:
                     ok, message = False, "Gericht nicht gefunden."
                 else:
+                    if body.get("replace"):
+                        plan.MealPlan.objects.filter(space=space, from_date__date=day[0]).delete()
                     wrote, message = _plan_meal(space, recipe, day[0], request.user)
+                    if wrote:
+                        message = f"{recipe.name} steht am {plan.day_label(day[0])}."
+
+        elif action == "unplan":
+            day = plan.parse_days(str(body.get("day") or ""))
+            if space is None or not day:
+                ok, message = False, "Tag fehlt."
+            else:
+                gone, _ = plan.MealPlan.objects.filter(space=space, from_date__date=day[0]).delete()
+                message = "Wieder frei." if gone else "Da stand nichts."
 
         elif action == "shopping":
             if space is None or not days:
@@ -155,6 +167,9 @@ class PlanDataView(View):
                         message = f"„{recipe.name}“ neu in der Bibliothek. {message}"
                     except wish.WishError as exc:
                         ok, message = False, str(exc)
+        elif action == "read":
+            message = ""
+
         else:
             ok, message = False, f"Unbekannte Aktion: {action}"
 
