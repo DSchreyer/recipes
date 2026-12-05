@@ -127,6 +127,13 @@ const img = (path: string) => getDjangoUrl(path.replace(/^\//, ""), false)
     font-variant-numeric: tabular-nums;
 }
 
+/* "60 Min Kartoffel Punjab" reads as one word without a break between them. */
+.dish__meta > * + *::before {
+    content: "·";
+    padding-right: 0.4rem;
+    opacity: 0.55;
+}
+
 .dish__body .v-btn {
     margin-top: auto;
 }
