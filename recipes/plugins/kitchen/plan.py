@@ -514,6 +514,15 @@ def offers(days: list[date], space, seeds: dict[str, str],
     return out
 
 
+STEP_NOISE = re.compile(r"notiz|hinweis|quelle|herkunft|tipp", re.IGNORECASE)
+MARKDOWN = re.compile(r"(\*\*|__|^#+\s*|`)")
+
+
+def _plain(text: str) -> str:
+    """Steps are read in a popup, not on a recipe page: `**Herkunft**` is noise."""
+    return MARKDOWN.sub("", text)
+
+
 PLACEHOLDER = re.compile(r"\{\{\s*ingredients\[(\d+)\]\s*\}\}")
 
 
@@ -578,10 +587,14 @@ def detail(space, recipe_ids: list[int]) -> dict[int, dict]:
                                     "note": item.note if item.food else ""})
         steps = []
         for step in recipe.steps.all():
-            text = _fill((step.instruction or "").strip(), list(step.ingredients.all()))
+            header = (step.name or "").strip() if step.show_as_header else ""
+            # Imported recipes carry a "Notizen" block with the source URL in
+            # markdown; it is bookkeeping, not cooking.
+            if header and STEP_NOISE.search(header):
+                continue
+            text = _fill(_plain((step.instruction or "").strip()), list(step.ingredients.all()))
             if text:
-                steps.append({"text": text,
-                              "header": (step.name or "").strip() if step.show_as_header else ""})
+                steps.append({"text": text, "header": header})
         out[recipe.pk] = {
             "description": (recipe.description or "").strip(),
             "servings": recipe.servings or 1,
