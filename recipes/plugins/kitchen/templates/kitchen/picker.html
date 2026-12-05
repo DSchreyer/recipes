@@ -111,9 +111,9 @@
                 </p>
             {% endif %}
 
-            {# The scroll's end. `data-offset` is how far the list has come; the
-               script at the bottom of this page asks the same URL for the page
-               after it until an answer carries no more. #}
+            {% comment %}The scroll's end. `data-offset` is how far the list has
+               come; the script at the bottom of this page asks the same URL for
+               the page after it until an answer carries no more.{% endcomment %}
             <div id="more" class="scroll-more{% if not has_more %} scroll-more--done{% endif %}"
                  data-offset="{{ shown }}" data-done="{% if has_more %}0{% else %}1{% endif %}">{% if cards and not has_more %}Das war alles.{% endif %}</div>
 

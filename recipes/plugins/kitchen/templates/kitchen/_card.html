@@ -1,5 +1,5 @@
-{# One card of the picker grid. Included by _cards.html, which the first page
-   and the scroll's fragment both render, so an appended card is the card. #}
+{% comment %}One card of the picker grid. Included by _cards.html, which the first page
+   and the scroll's fragment both render, so an appended card is the card.{% endcomment %}
                 <div class="col-12 col-md-6 col-xl-4 mb-3">
                     <div class="card h-100">
                         <a href="/recipe/{{ card.recipe_id }}" class="text-decoration-none">
@@ -42,7 +42,7 @@
                                 <div class="small"><span class="ingredient-tag ingredient-tag--miss">fehlt</span> {{ card.missing|join:", " }}</div>
                             {% endif %}
 
-                            {# One tap on a star is the whole rating. #}
+                            {% comment %}One tap on a star is the whole rating.{% endcomment %}
                             <form method="post" action="" class="card-actions">
                                 {% csrf_token %}
                                 <input type="hidden" name="recipe" value="{{ card.recipe_id }}">
