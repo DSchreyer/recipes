@@ -63,7 +63,6 @@
                 <h2>{{ total }} Rezept{{ total|pluralize:"e" }} <span>· nach Passung sortiert</span></h2>
                 <div class="tools">
                     <a class="tool" href="{{ reroll }}">Nochmal</a>
-                    <a class="tool" href="{{ more }}">{{ more_label }}</a>
                     <a class="tool{% if allow2_active %} tool--on{% endif %}" href="{{ allow2 }}">bis 2 fehlen</a>
                     <a class="tool{% if proven_active %} tool--on{% endif %}" href="{{ proven }}">nur Bewährtes</a>
                 </div>
@@ -98,107 +97,25 @@
                 </div>
             {% endif %}
 
-            <div class="row">
-                {% for card in cards %}
-                    <div class="col-12 col-md-6 col-xl-4 mb-3">
-                        <div class="card h-100">
-                            <a href="/recipe/{{ card.recipe_id }}" class="text-decoration-none">
-                                {% if card.image_url %}
-                                    <img src="{{ card.image_url }}" class="card-img-top" alt=""
-                                         style="object-fit: cover; height: 150px;">
-                                {% else %}
-                                    <div class="card-img-top card-placeholder d-flex align-items-center justify-content-center"
-                                         style="height: 150px;">
-                                        <span class="card-placeholder__letter">{{ card.name|slice:":1" }}</span>
-                                    </div>
-                                {% endif %}
-                            </a>
-                            <div class="card-body p-3">
-                                <a href="/recipe/{{ card.recipe_id }}" class="card-title text-decoration-none text-reset">
-                                    {{ card.name }}
-                                </a>
-                                <div class="d-flex align-items-center flex-wrap mt-1">
-                                    <span class="small text-muted mr-2">{% if card.working_time %}{{ card.working_time }} Min.{% else %}—{% endif %}</span>
-                                    {% if card.rating %}
-                                        <span class="d-inline-flex align-items-center" title="Haushalt">
-                                            {% include "kitchen/_rating_chip.html" with rating=card.rating label=card.rating_number %}
-                                            {% if card.rating_count %}
-                                                <span class="small text-muted ml-1">{{ card.rating_count }}×</span>
-                                            {% endif %}
-                                        </span>
-                                    {% endif %}
-                                </div>
-                                {% if card.last_note %}
-                                    <blockquote class="cook-note">„{{ card.last_note|truncatechars:70 }}“</blockquote>
-                                {% endif %}
-                                {% if card.cooked_unrated %}
-                                    <a class="badge badge-warning badge-nudge" href="#stars-{{ card.recipe_id }}"
-                                       title="Mindestens zweimal gekocht, nie bewertet">gekocht, nie bewertet</a>
-                                {% endif %}
-                                {% if card.have %}
-                                    <div class="small mt-1"><span class="ingredient-tag ingredient-tag--have">nutzt</span> {{ card.have|join:", " }}</div>
-                                {% endif %}
-                                {% if card.missing %}
-                                    <div class="small"><span class="ingredient-tag ingredient-tag--miss">fehlt</span> {{ card.missing|join:", " }}</div>
-                                {% endif %}
-
-                                {# One tap on a star is the whole rating. #}
-                                <form method="post" action="" class="card-actions">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="recipe" value="{{ card.recipe_id }}">
-                                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                                    <span class="cook-label">Gekocht?</span>
-                                    <div class="star-picker" id="stars-{{ card.recipe_id }}"
-                                         role="group" aria-label="Gekocht mit Sternen eintragen">
-                                        {% for n in "54321" %}
-                                            <button type="submit" name="rating" value="{{ n }}.00"
-                                                    class="star-picker__star" aria-label="{{ n }} Sterne"
-                                                    title="{{ n }} Sterne"><i class="far fa-star"></i></button>
-                                        {% endfor %}
-                                    </div>
-                                </form>
-
-                                <details class="cook-details">
-                                    <summary>Datum, Notiz, Viertel</summary>
-                                    <form method="post" action="" class="mt-2">
-                                        {% csrf_token %}
-                                        <input type="hidden" name="recipe" value="{{ card.recipe_id }}">
-                                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                                        <div class="d-flex align-items-center mb-1">
-                                            <input type="date" name="date" value="{{ today }}"
-                                                   class="form-control form-control-sm mr-2"
-                                                   style="max-width: 9rem;" aria-label="Datum">
-                                            <input type="text" name="note" class="form-control form-control-sm"
-                                                   placeholder="Notiz" aria-label="Notiz">
-                                        </div>
-                                        <div class="input-group input-group-sm">
-                                            <select name="rating" class="form-control" aria-label="Bewertung">
-                                                <option value="">ohne Sterne</option>
-                                                {% for option in rating_options %}
-                                                    <option value="{{ option.value }}">{{ option.label }} ★</option>
-                                                {% endfor %}
-                                            </select>
-                                            <div class="input-group-append">
-                                                <button type="submit" class="btn btn-outline-secondary">Speichern</button>
-                                            </div>
-                                        </div>
-                                    </form>
-                                </details>
-                            </div>
-                        </div>
-                    </div>
-                {% empty %}
-                    <div class="col-12">
-                        {% if proven_active %}
-                            <p class="text-muted">Kein bewährtes Rezept passt. Setz „nur Bewährtes“
-                                zurück oder such eine Zutat.</p>
-                        {% else %}
-                            <p class="text-muted">Nichts gefunden. Setz einen Filter zurück oder
-                                such eine Zutat.</p>
-                        {% endif %}
-                    </div>
-                {% endfor %}
+            <div class="row" id="cards">
+                {% include "kitchen/_cards.html" %}
             </div>
+            {% if not cards %}
+                <p class="text-muted">
+                    {% if proven_active %}
+                        Kein bewährtes Rezept passt. Setz „nur Bewährtes“ zurück
+                        oder such eine Zutat.
+                    {% else %}
+                        Nichts gefunden. Setz einen Filter zurück oder such eine Zutat.
+                    {% endif %}
+                </p>
+            {% endif %}
+
+            {# The scroll's end. `data-offset` is how far the list has come; the
+               script at the bottom of this page asks the same URL for the page
+               after it until an answer carries no more. #}
+            <div id="more" class="scroll-more{% if not has_more %} scroll-more--done{% endif %}"
+                 data-offset="{{ shown }}" data-done="{% if has_more %}0{% else %}1{% endif %}">{% if cards and not has_more %}Das war alles.{% endif %}</div>
 
             <p class="text-muted small mt-3">
                 Salz, Pfeffer, Wasser, Öl, Zucker, Mehl, Butter, Essig und Sojasauce gelten als
@@ -242,11 +159,83 @@
                             current.replaceWith(next);
                         });
                         history.pushState(null, '', link.href);
+                        // The results block was replaced, so the scroll has to
+                        // look at the new end marker -- a fresh question starts
+                        // at its first page.
+                        document.dispatchEvent(new Event('kitchen:swapped'));
                     })
                     .catch(function () { window.location = link.href; });
             });
 
             window.addEventListener('popstate', function () { window.location.reload(); });
+        })();
+
+        // One scroll, not a page: the grid grows as the list is read. The next
+        // page is the same question with `frag=1&offset=N`, answered by the
+        // picker itself, so an appended card is the card the first page showed.
+        (function () {
+            var loading = false;
+
+            function marker() { return document.getElementById('more'); }
+
+            function load() {
+                var end = marker();
+                if (!end || end.getAttribute('data-done') === '1' || loading) { return; }
+                if (!document.getElementById('cards')) { return; }
+                var offset = parseInt(end.getAttribute('data-offset'), 10) || 0;
+                loading = true;
+                end.classList.add('is-loading');
+                var url = new URL(window.location.href);
+                url.searchParams.set('frag', '1');
+                url.searchParams.set('offset', String(offset));
+                fetch(url.toString(), {credentials: 'same-origin'})
+                    .then(function (response) {
+                        if (!response.ok) { throw new Error(response.status); }
+                        var more = response.headers.get('X-Kitchen-More') === '1';
+                        return response.text().then(function (html) {
+                            return {html: html, more: more};
+                        });
+                    })
+                    .then(function (page) {
+                        loading = false;
+                        var grid = document.getElementById('cards');
+                        var end = marker();
+                        // A chip clicked while the page was in flight replaced
+                        // the grid: those cards answer a question nobody asked.
+                        if (!grid || !end || !grid.isConnected) { return; }
+                        var box = document.createElement('template');
+                        box.innerHTML = page.html.trim();
+                        var added = 0;
+                        while (box.content.firstElementChild) {
+                            grid.appendChild(box.content.firstElementChild);
+                            added += 1;
+                        }
+                        end.setAttribute('data-offset', String(offset + added));
+                        end.classList.remove('is-loading');
+                        if (!page.more || added === 0) {
+                            end.setAttribute('data-done', '1');
+                            end.classList.add('scroll-more--done');
+                            end.textContent = 'Das war alles.';
+                        }
+                        maybe();
+                    })
+                    .catch(function () {
+                        loading = false;
+                        var end = marker();
+                        if (end) { end.classList.remove('is-loading'); }
+                    });
+            }
+
+            function maybe() {
+                var end = marker();
+                if (!end || end.getAttribute('data-done') === '1' || loading) { return; }
+                if (end.getBoundingClientRect().top < window.innerHeight + 700) { load(); }
+            }
+
+            window.addEventListener('scroll', maybe, {passive: true});
+            window.addEventListener('resize', maybe);
+            document.addEventListener('kitchen:swapped', maybe);
+            maybe();
         })();
     </script>
 {% endblock %}

@@ -690,15 +690,49 @@ def test_an_old_cuisine_bookmark_still_answers(kitchen):
     assert 'Curry' not in body
 
 
-def test_the_header_counts_the_pool_not_the_six_cards(kitchen):
+def test_the_grid_is_one_scroll_not_a_page(kitchen):
+    """The header counts the pool and the first page is PAGE_SIZE cards; the end
+    of the page says there is more rather than hiding it behind a link."""
     client, space = kitchen
-    for index in range(8):
-        _kitchen(space, f'Gericht {index}')
+    for index in range(20):
+        _kitchen(space, f'Gericht {index:02d}')
 
     body = client.get(URL).content.decode()
 
-    assert '8 Rezepte' in body
-    assert 'mehr zeigen' in body
+    assert '20 Rezepte' in body
+    assert body.count('class="card h-100"') == views.PAGE_SIZE
+    assert f'data-offset="{views.PAGE_SIZE}" data-done="0"' in body
+
+
+def test_the_next_page_of_the_scroll_is_the_same_question(kitchen):
+    client, space = kitchen
+    for index in range(15):
+        _kitchen(space, f'Gericht {index:02d}')
+
+    response = client.get(URL, {'frag': '1', 'offset': views.PAGE_SIZE})
+    body = response.content.decode()
+
+    assert response['X-Kitchen-More'] == '0'
+    assert body.count('class="card h-100"') == 15 - views.PAGE_SIZE
+    # A card on page two must post back to the page, not to the fragment: the
+    # offset and the fragment flag are the scroll's, not the user's question.
+    assert 'value="/api/plugins/kitchen/"' in body
+    assert 'frag' not in body
+
+
+def test_the_scroll_never_repeats_a_card(kitchen):
+    client, space = kitchen
+    names = [f'Gericht {index:02d}' for index in range(18)]
+    for name in names:
+        _kitchen(space, name)
+
+    first = client.get(URL).content.decode()
+    second = client.get(URL, {'frag': '1', 'offset': views.PAGE_SIZE}).content.decode()
+
+    shown = [name for name in names if name in first]
+    assert len(shown) == views.PAGE_SIZE
+    assert not [name for name in shown if name in second]
+    assert [name for name in names if name in second]
 
 
 # --- correcting an entry ------------------------------------------------------

@@ -32,7 +32,7 @@ from . import match, plan, wish
 
 PARAMS = (
     "region", "land", "sub", "klasse", "protein", "carb", "effort",
-    "foods", "q", "seed", "n", "missing", "minrating",
+    "foods", "q", "seed", "missing", "minrating",
     # Old bookmarks: `cuisine=Herkunft::Italien`, `diet=Ernaehrung::Vegetarisch`.
     # Mapped in `current()` and never written back to a new link.
     "cuisine", "diet",
@@ -40,6 +40,11 @@ PARAMS = (
 
 # The funnel, in the order it is asked: where from, what kind, what with.
 AXES = ("region", "land", "sub", "klasse", "protein", "carb", "effort")
+
+# Cards per page of the scroll. Measured 2026-12-05: 12 is two rows at the
+# three-column width and four screens on a phone -- enough that the first
+# scroll gesture already has a next page ready.
+PAGE_SIZE = 12
 
 AXIS_LABEL: dict[str, str] = {
     "region": "Region",
@@ -232,7 +237,12 @@ def build(request) -> dict:
             if not named:
                 note = f"Nichts heißt „{term}“."
 
-    limit = match.MAX_CARDS if params.get("n") == "12" else match.DEFAULT_CARDS
+    # The grid is one scroll, not a page: `offset` is read straight off the
+    # request and never enters PARAMS, so no link on the page carries it -- a
+    # chip click starts the list again at the top while the scroll's own fetch
+    # asks for the page after the cards already on screen.
+    raw_offset = request.GET.get("offset", "")
+    offset = int(raw_offset) if raw_offset.isdigit() else 0
     allow = 2 if params.get("missing") == "2" else 1
     seed = params.get("seed", "")
     min_rating = int(params["minrating"]) if params.get("minrating", "").isdigit() else None
@@ -303,23 +313,21 @@ def build(request) -> dict:
     if defaulted:
         params["minrating"] = str(WEEKDAY_DEFAULT_MINRATING)
 
-    # What the header promises: every recipe that survives the filters (and
-    # "nur Bewährtes"), before the missing-tier and the six-card limit. A
-    # header count that ignores the tier is honest; one that ignores the
-    # filters is not.
-    total = sum(
-        1 for c in candidates
-        if min_rating is None or (c.rating is not None and c.rating >= min_rating)
-    )
-
     # With no ingredient list there is nothing to be missing, so every recipe
     # qualifies. With one, the tier rule applies -- and if even "short by two"
     # is empty, say so and show the closest anyway rather than an empty page.
-    cards = match.rank(candidates, allow_missing=allow if foods else 99, seed=seed, limit=limit,
-                       min_rating=min_rating)
-    if foods and not cards and candidates:
+    # The whole ranked list, not one page of it: the scroll walks it page by
+    # page, so the header counts what the scroll can actually reach.
+    ranked = match.rank(candidates, allow_missing=allow if foods else 99, seed=seed, limit=None,
+                        min_rating=min_rating)
+    if foods and not ranked and candidates:
         note = "Alles braucht mehr als zwei Extras. Hier die nächsten."
-        cards = match.rank(candidates, allow_missing=99, seed=seed, limit=limit, min_rating=min_rating)
+        ranked = match.rank(candidates, allow_missing=99, seed=seed, limit=None,
+                            min_rating=min_rating)
+    total = len(ranked)
+    cards = ranked[offset:offset + PAGE_SIZE]
+    shown = offset + len(cards)
+    has_more = shown < total
 
     def chip(axis: str, value: str, label: str, count: int, clear: tuple[str, ...] = ()) -> dict:
         on = axes.get(axis) == value
@@ -438,6 +446,9 @@ def build(request) -> dict:
         "today": _today().isoformat(),
         "rating_options": rating_options(),
         "cards": cards,
+        "shown": shown,
+        "has_more": has_more,
+        "back": _self_url(request),
         "picked": [
             {"name": name, "href": food_href(params, name)} for name in foods
         ],
@@ -448,8 +459,6 @@ def build(request) -> dict:
             if name not in food_set
         ],
         "reroll": href(params, seed=secrets.token_hex(3)),
-        "more": href(params, n="") if params.get("n") == "12" else href(params, n="12"),
-        "more_label": "weniger" if params.get("n") == "12" else "mehr zeigen",
         "allow2": href(params, missing="") if params.get("missing") == "2" else href(params, missing="2"),
         "allow2_active": params.get("missing") == "2",
         "proven": href(params, minrating="0") if min_rating is not None else href(params, minrating="4"),
@@ -464,12 +473,27 @@ def build(request) -> dict:
             + (1 if params.get("q") else 0)
         ),
         "reset": "?",
-        "limit": limit,
     }
 
 
 class PickerView(TemplateView):
     template_name = "kitchen/picker.html"
+
+    def get(self, request, *args, **kwargs):
+        """The grid is one scroll.
+
+        `?frag=1&offset=N` answers the next page of cards alone, so the page
+        never reloads to go on reading; `X-Kitchen-More` says whether another
+        page exists. The block is rendered by `_cards.html`, the same template
+        the first page uses, so an appended card is the card.
+        """
+        fragment = request.GET.get("frag") == "1"
+        if fragment:
+            self.template_name = "kitchen/_cards.html"
+        response = super().get(request, *args, **kwargs)
+        if fragment:
+            response["X-Kitchen-More"] = "1" if response.context_data["has_more"] else "0"
+        return response
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -502,6 +526,19 @@ class PickerView(TemplateView):
         )
         messages.success(request, f"„{recipe.name}“ geloggt.")
         return redirect(_back(request, "kitchen:picker"))
+
+
+def _self_url(request) -> str:
+    """This page as a form should return to it.
+
+    The scroll's own parameters are not part of the question: a card that posts
+    from page three must land on the picker, not on a fragment of it.
+    """
+    query = request.GET.copy()
+    query.pop("frag", None)
+    query.pop("offset", None)
+    encoded = query.urlencode()
+    return f"{request.path}?{encoded}" if encoded else request.path
 
 
 def _back(request, fallback: str) -> str:

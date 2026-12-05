@@ -1027,5 +1027,24 @@
             background: rgba(176, 68, 45, .12);
             color: #a13f2a;
         }
+
+        /* The end of the scroll. Silent while there is more to read -- it is a
+           target for the script, not a caption -- and one quiet line when the
+           list is exhausted, so nobody keeps scrolling at nothing. */
+        .scroll-more {
+            min-height: 1px;
+            padding: 1rem 0 .25rem;
+            text-align: center;
+            font-size: .78rem;
+            color: #a99a84;
+        }
+
+        .scroll-more.is-loading::after {
+            content: "lädt …";
+        }
+
+        .scroll-more--done {
+            border-top: 1px solid #f0e9dd;
+        }
     </style>
 {% endblock %}
