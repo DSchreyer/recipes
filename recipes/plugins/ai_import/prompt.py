@@ -63,7 +63,10 @@ RULES = """Regeln:
    "Die Spaghetti bissfest kochen." Sonst lässt sich das Rezept nicht
    hochrechnen.
 
-5. "unit" ist Pflicht, notfalls "". Ohne unit verwirft Tandoor die Zutat.
+5. "unit" ist Pflicht und nie leer: Tandoor nimmt eine Zutat mit leerer
+   Einheit nicht an, das ganze Rezept lässt sich dann nicht speichern. Nennt
+   der Text keine Einheit, nimm "Stück" bei Zählbarem (Eier, Zwiebeln) und
+   "Prise" bei Gewürzen.
 
 6. Jeder Schritt hat einen Titel, der eine Tätigkeit nennt ("Guanciale langsam
    auslassen"), keine Nummer. Der Text erklärt, was passiert und warum, nicht

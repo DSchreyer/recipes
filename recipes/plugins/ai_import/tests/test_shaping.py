@@ -38,11 +38,14 @@ class TestShaping:
                                       units={}, foods={}, keywords=[])
 
     def test_ingredient_always_carries_a_unit(self):
+        # an empty name used to pass this test and fail the save: the recipe
+        # API answers 400 with ``unit.name: This field may not be blank``, so
+        # the import looked fine and died at the last click.
         payload = shaping.to_recipe_payload(
             {'name': 'Test', 'steps': [{'instruction': 'Kochen', 'ingredients': [
                 {'amount': 2, 'unit': '', 'food': 'Ei'}]}]},
             units={}, foods={}, keywords=[])
-        assert payload['steps'][0]['ingredients'][0]['unit'] == {'name': ''}
+        assert payload['steps'][0]['ingredients'][0]['unit'] == {'name': 'Stück'}
 
     def test_ingredient_uses_existing_food_spelling(self):
         class Food:

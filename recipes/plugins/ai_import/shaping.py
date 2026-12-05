@@ -79,7 +79,9 @@ def _ingredient(raw: dict, units: dict, foods: dict) -> dict:
     food = foods.get(food_key(name))
     return {
         'amount': _number(raw.get('amount')) or 0,
-        'unit': {'name': unit.name if unit else unit_name},
+        # never an empty name: the serializer rejects ``unit.name: ''`` and the
+        # whole recipe becomes unsavable, which only surfaces at the last click.
+        'unit': {'name': unit.name if unit else (unit_name or 'Stück')},
         'food': {'name': food.name if food else name},
         'note': (raw.get('note') or '').strip(),
         'original_text': (raw.get('original_text') or f"{raw.get('amount') or ''} {unit_name} {name}").strip()[:512],

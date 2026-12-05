@@ -205,3 +205,27 @@ def test_the_household_vocabulary_reaches_the_model(client_for, space_1):
     text = completion.call_args.kwargs['messages'][1]['content'][0]['text']
     assert 'Herkunft::Österreich' in text
     assert completion.call_args.kwargs['response_format'] == {'type': 'json_object'}
+
+
+def test_a_draft_never_carries_an_empty_unit(client_for, space_1):
+    """The save is the last click, so an empty unit name is a stack of drafts
+    that all fail there. Measured 2026-12-05: ``unit.name: ''`` is a 400."""
+    provider = _provider(space_1)
+    answer = dict(ANSWER)
+    answer['steps'] = [{'name': 'Würzen',
+                        'instruction': 'Salz und Pfeffer darüber.',
+                        'ingredients': [{'amount': 0, 'unit': '', 'food': 'Salz'}]}]
+    with patch('recipes.plugins.ai_import.views.litellm.completion', return_value=_answer(answer)):
+        response = client_for.post(URL, {'files': [_photo()], 'mode': 'each',
+                                         'ai_provider_id': provider.pk}, format='multipart')
+    assert response.status_code == 200
+    ingredient = response.data['drafts'][0]['recipe']['steps'][0]['ingredients'][0]
+    assert ingredient['unit']['name'] == 'Stück'
+
+
+def test_the_prompt_forbids_an_empty_unit():
+    """The rule and the fallback have to agree, or the model keeps writing
+    blanks the fallback then silently rewrites."""
+    from recipes.plugins.ai_import import prompt
+    assert 'nie leer' in prompt.RULES
+    assert 'notfalls ""' not in prompt.RULES
