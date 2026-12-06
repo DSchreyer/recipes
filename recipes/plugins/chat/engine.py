@@ -17,6 +17,7 @@ Two things this module owns and nothing else does:
 from __future__ import annotations
 
 import json
+import re
 
 import requests
 from cookbook.models import AiLog
@@ -37,6 +38,19 @@ MAX_TOKENS = 2000
 MAX_CARDS = 12
 CHAT_FUNCTION = 'CHAT'
 
+# The tools whose cards replace the last set: a second search is a better
+# answer to the same question, not a longer list. A detail call adds the one
+# dish being talked about beside them. Without this the page showed ten tiles
+# under an answer that recommended five — measured on the first live turn.
+SEARCH_TOOLS = frozenset({'suche_rezepte', 'zutaten_match', 'vorschlaege'})
+
+EMPHASIS = re.compile(r'\*\*|__|`')
+
+
+def _plain(text: str) -> str:
+    """The page prints text, not markdown: **Oyakodon** was read with its stars."""
+    return EMPHASIS.sub('', text)
+
 BRIEF = """Du bist der Küchen-Chat von Atlas, dem Haushalts-Server von Daniel und \
 Franziska in Fürth. Du kennst die Rezeptsammlung nur über deine Werkzeuge: was nicht \
 aus einem Werkzeugergebnis kommt, weißt du nicht.
@@ -49,7 +63,7 @@ FD 7 ist gut, ein Hähnchengericht liegt bei 13, eine Sahnesauce unter 2.
 - Wochentage und „morgen" rechnest du von heute aus.
 
 Wie du antwortest:
-- Deutsch, knapp, ohne Floskeln und ohne Anrede. Zwei bis vier Sätze.
+- Deutsch, knapp, ohne Floskeln, ohne Anrede, ohne Markdown. Zwei bis vier Sätze.
 - Die gefundenen Gerichte zeigt die App selbst als Karten unter deiner Antwort. \
 Wiederhole die Liste nicht — sag, welches du empfiehlst und warum, oder was dir fehlt.
 - Jede Zahl, jeder Name und jede Rezeptnummer kommt aus einem Werkzeug. Erfinde nichts. \
@@ -241,9 +255,13 @@ def answer(space, user, text: str, session_key: str = '') -> dict:
                 parsed = {}
             payload, as_json = _run_tool(space, call.get('id') or '', name, raw)
             steps.append(_trace_line(name, parsed if isinstance(parsed, dict) else {}, payload))
-            for card in payload.get('cards') or []:
-                if all(card.get('id') != seen.get('id') for seen in cards):
-                    cards.append(card)
+            fresh = [card for card in payload.get('cards') or [] if card.get('id')]
+            if name in SEARCH_TOOLS and fresh:
+                cards = fresh
+            elif name == 'rezept':
+                for card in fresh:
+                    if all(card.get('id') != seen.get('id') for seen in cards):
+                        cards.append(card)
             messages.append({'role': 'tool', 'tool_call_id': call.get('id') or '',
                              'name': name, 'content': as_json})
     else:
@@ -252,6 +270,7 @@ def answer(space, user, text: str, session_key: str = '') -> dict:
     if not said:
         said = ('Ich habe dazu nichts gefunden.' if not cards
                 else 'Hier ist, was ich dazu in der Sammlung gefunden habe.')
+    said = _plain(said).strip()
     cards = cards[:MAX_CARDS]
     try:
         _log(space, user, ai, prompt_tokens, completion_tokens, cost)
