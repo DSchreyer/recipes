@@ -353,9 +353,17 @@ def zutaten_match(space, zutaten: list[str], limit: int = 8) -> dict:
     found.sort(key=lambda item: (item[0], item[1], item[2]["rating"] or 0), reverse=True)
     limit = max(1, min(int(limit or 8), MAX_RESULTS))
     shown = found[:limit]
+    # Which of the asked-for ingredients the library does not know at all: the
+    # model said "Chorizo gibt es nicht" only after searching twice more, and
+    # the 72 hits it saw first were all "Reis" (Reiswein, Reisessig, Reismehl).
+    known = set()
+    for row in library.rows(space):
+        foods = " | ".join(f.lower() for f in row["foods"])
+        known.update(z for z in wanted if z in foods)
     return {
         "text": {
             "zutaten": wanted,
+            "unbekannt": [z for z in wanted if z not in known],
             "treffer": len(found),
             "gerichte": [dict(library.short(row), hat=have,
                               fehlt=[z for z in wanted if z not in have])

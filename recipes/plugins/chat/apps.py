@@ -6,7 +6,7 @@ from django.apps import AppConfig
 class ChatConfig(AppConfig):
     name = 'recipes.plugins.chat'
     verbose_name = 'Kitchen Chat'
-    VERSION = '0.1.0'
+    VERSION = '1.0.0'
     website = ''
     github = ''
     base_url = 'api/plugins/chat/'
