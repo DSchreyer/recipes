@@ -56,7 +56,7 @@
                             <span v-else>{{ ingredientToFoodString(i, ingredientFactor) }}</span>
 
                         </template>
-                        <span v-if="noteOf(i)" :class="['ing-note', 'ing-note--' + noteStyle]">{{ noteOf(i) }}</span>
+                        <span v-if="noteOf(i)" class="ing-note">{{ noteOf(i) }}</span>
                     </td>
                     <td v-if="showActions">
                         <v-btn density="compact" variant="plain" @click.stop="" icon>
@@ -122,13 +122,6 @@ const props = defineProps({
 
 const ingredients = defineModel<Ingredient[]>({required: true})
 
-// Which shape the ingredient note takes. `?notes=inline|paren|below` exists so all three
-// can be measured in one build; the winner is hardcoded once the measurement is in.
-const NOTE_STYLES = ['inline', 'paren', 'below'] as const
-type NoteStyle = typeof NOTE_STYLES[number]
-const requestedNote = new URLSearchParams(window.location.search).get('notes')
-const noteStyle: NoteStyle = NOTE_STYLES.includes(requestedNote as NoteStyle) ? (requestedNote as NoteStyle) : 'inline'
-
 function noteOf(i: Ingredient): string {
     return props.showNotes ? (i.note ?? '').trim() : ''
 }
@@ -171,31 +164,24 @@ function addToShopping(ingredient: Ingredient) {
 
 
 <style scoped>
-/* The ingredient note is a piece of small print, not a control: no bubble to open,
-   no separate column, no tooltip. It rides beside the food on the same line. */
+/* The ingredient note is a piece of small print, not a control: no bubble to open, no
+   separate column, no tooltip. Measured on recipe 170 (18 notes, up to 36 characters):
+   beside the food on a wide page, its own line under the food on a phone, where
+   "Hähnchenschenkel mit Haut und Knochen" split mid-phrase and broke the row rhythm. */
 .ing-note {
     font-size: .78em;
     line-height: 1.25;
     opacity: .62;
-    white-space: normal;
-}
-
-.ing-note--inline {
     margin-left: .5em;
 }
 
-.ing-note--paren::before {
-    content: '(';
-}
-
-.ing-note--paren::after {
-    content: ')';
-}
-
-.ing-note--below {
-    display: block;
-    margin-top: .1em;
-    font-style: italic;
-    opacity: .7;
+@media (max-width: 699.98px) {
+    .ing-note {
+        display: block;
+        margin-left: 0;
+        margin-top: .1em;
+        font-style: italic;
+        opacity: .7;
+    }
 }
 </style>
