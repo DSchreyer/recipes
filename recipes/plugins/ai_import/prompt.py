@@ -55,9 +55,14 @@ RULES = """Regeln:
    true, "amount": 0, "unit": "" und dem Gruppentitel in "note". Die Zutaten
    der Gruppe stehen in den Schritten danach.
 
-3. Jede Zutat hat genau eine Menge, und sie steht an dem Schritt, an dem die
-   Zutat zum ersten Mal gebraucht wird. Kommt dieselbe Zutat später noch einmal
-   vor, nenne sie im Text, aber schreibe sie nicht noch einmal als Zutat.
+3. Jede Zutat hat genau eine Menge je Zeile, und die Zeile steht an dem Schritt,
+   an dem diese Menge gebraucht wird. Teilt der Text eine Zutat auf zwei Gaben
+   ("die Hälfte der Butter ... die restliche Butter"), dann zwei Zeilen mit der
+   Menge je Gabe, jede in ihrem Schritt und jede mit einer Notiz, die sagt wofür
+   ("für die Sauce", "zum Finish"). Zusammen ergeben sie die Gesamtmenge. Nie
+   eine Zeile mit dem Ganzen und "die Hälfte" im Text: dann rechnet der Kochende
+   selbst. Ohne solche Aufteilung bleibt es eine Zeile, und ein späterer Schritt
+   nennt die Zutat nur im Text, ohne sie erneut als Zutat zu schreiben.
 
 4. Mengen im Fließtext sind verboten. "200 g Spaghetti kochen" wird zu
    "Die Spaghetti bissfest kochen." Sonst lässt sich das Rezept nicht
@@ -116,7 +121,10 @@ Schreibe Mengen ab 1000 g als Kilogramm, ab 1000 ml als Liter. Kein
 Eigenschaftswort direkt vor der Zutat: nicht "gehackte Petersilie", sondern
 "Petersilie, gehackt" -- sonst heißt es später "gehackte 1 Bund Petersilie".
 Und nenne jede Zutat in dem Schritt, der sie verbraucht, in dessen
-Zutatenliste; ein Schritt ohne Zutaten ("Ofen vorheizen") hat eine leere."""
+Zutatenliste; ein Schritt ohne Zutaten ("Ofen vorheizen") hat eine leere.
+Verbraucht ein Schritt nur einen Teil einer Zutat, dann steht dieser Teil als
+eigene Zeile mit eigener Menge und einer Notiz ("für die Sauce", "zum Finish"),
+nicht als "die Hälfte" im Text."""
 
 
 def wish_block(wish: dict) -> str:
