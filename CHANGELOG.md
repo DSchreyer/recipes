@@ -1,65 +1,111 @@
 # Changelog
 
-Every commit of this fork that is not in upstream. Newest first. Version numbers
-are the upstream tag the image is built from plus the deploy tag of
-`deploy-vue.sh` (`2.7.8-kitchen-v170` at the time of writing).
+What this fork adds to upstream Tandoor. It is not a commit log — grouped by the
+part of the app it changes, feature first, fixes folded in. Upstream base is tag
+**2.7.8** (`bd52e514`); the first fork commit is from 2026-11-13.
 
-## Unreleased — 2026-11-30 … 2026-12-06 · 56 commits
+## Kitchen picker plugin — `recipes/plugins/kitchen/`
 
-### Recipe view
+- A picker page over the recipe library, reached from its own sidebar entry.
+- The picker is a funnel, not a wall of 84 chips: `Vorauswahl` asks five
+  questions (Region, Klasse, Beilage, Aufwand and what is missing), a *Mischung*
+  composes an axis while the others narrow, and the strip says how many dishes
+  are left. On a phone it is one filter bar instead of the whole funnel.
+- Quarter-star ratings, stored as a decimal — given from the stove, on the
+  recipe card, and readable in an editable, searchable cook history with local
+  dates and display names.
+- A dish popup that keeps you on the plan: per-portion nutrition stays the
+  headline, the whole pot is a footnote, `FD` (grams of protein in total) is
+  explained once, and the steps are readable there.
+- German number and unit notation throughout (`178,6 g`, `0,5`, one full stop
+  after a date).
+- A wish looks in the library before it writes; a dish the library lacks is
+  written from the day it is missing on, and filed under the dinner leaf the pool
+  reads.
+- The planner rolls the first four days on its own, plans any set of days you
+  pick, shows breakfast, lunch, snack and dinner as rows a card can be dropped
+  into, and a tap leaves the page as it was.
+- A weekday default of *nur Bewährtes*, and a nudge for dishes that were cooked
+  but never rated.
+- The plan and a cook both become diary entries in SparkyFitness (the diary
+  budget follows the provider it has to afford; the key is read from the stack's
+  secret file).
+- The plan as JSON, so the Atlas site can render the same days.
 
-- The ingredient note is small print in the food's own cell: `.78em`,
-  `opacity .62`, beside the food from 700 px up and an italic second line below
-  it. No comment icon, no tooltip, no extra column.
-- `Merkmale` fold to one line on the recipe page.
-- A calendar without thumbnails in the plan, so a week stays one row.
+## Kitchen chat plugin — `recipes/plugins/chat/`
 
-### AI import
+- `/chat`: a sentence in, dishes out. The model picks one tool — search, recipe
+  detail, planner, Grundlagen, fridge match — and every tool answers with real
+  recipe ids, so the page draws the cards and the prose carries no markup.
 
-- An ingredient that goes into the pot twice is **two rows**, each with its own
-  amount and a note naming the helping (`50 g für die Sauce`, `50 g zum Finish`).
-  The step names its own amount instead of "die Hälfte"; `{{ ingredients[n] }}`
-  therefore resolves per step to the half it needs.
-- Prompt rule 3 rewritten for that (it explicitly asked for the opposite until
-  now), and the wish prompt says the same.
+## AI import plugin — `recipes/plugins/ai_import/`
+
+- A URL or a request becomes a Tandoor-shaped recipe: per-space settings, an
+  editable prompt, a preview, placeholders and images.
+- Mounted under `/api/` so Tandoor's token auth reaches it; the client and the
+  Website mode in the import dialog call that mount, not upstream's AI endpoint.
+- Steps name each ingredient bare so the amount can take its place, and no
+  placeholder is ever written whose index points at the wrong ingredient.
+- An ingredient that goes into the pot twice is two rows, each with its own
+  amount and a note naming the helping (`50 g für die Sauce`, `50 g zum Finish`);
+  the step names its own amount instead of "die Hälfte".
 - A stack of photos: one recipe per photo, or one recipe over all of them.
 - No ingredient leaves the import with an empty unit — the save failed at the
   last click otherwise.
-- A wish looks in the library before it writes, and the button says what the
-  call costs.
 
-### Kitchen planner
+## Recipe wish — `vue3/src/pages/RecipeWishPage.vue`
 
-- Plan any set of days you pick, not a calendar week; a tap leaves the page as
-  it was.
-- Breakfast, lunch and dinner as rows, and a dish card can be dropped into one.
-- A field on every day reads a sentence and writes the recipe; a dish the
-  library lacks is written from the day it is missing on.
-- `Vorauswahl`: one quiet strip, five questions (including Fisch), one active
-  state for the whole strip, the count sits beside the switch that made it, and
-  a Mischung composes while the rest narrow.
-- Dish popup: per portion stays the headline, the whole pot is a footnote, the
-  `FD` unit is explained once, steps are sentences to cook by, and `178,6 g` is
-  written in German notation.
+- A recipe from a sentence rather than a website: servings, time budget, diet and
+  what is in the fridge.
+- The draft is edited where it is read, not in a second editor: the step field
+  shows the sentence, the amount keeps its unit, the unit is picked rather than
+  printed, step titles read as headings, and the brief stays the household's.
 
-### Home screen
+## Recipe view
 
-- One scroll, 24 recipe suggestions a page; the scroll ends on the count, the
-  suggestions sit under the next days.
+- The ingredient note is small print in the food's own cell: `.78em`,
+  `opacity .62`, beside the food from 700 px up and an italic second line below.
+  No comment icon, no tooltip, no extra column.
+- `Merkmale` fold to one line, the similar-recipes block sits on the page instead
+  of in the tag column, and `passt dazu` shows the shelf around the dish.
 
-### Shelf
+## Search and lists
 
+- Find a recipe through its ingredients' food names, ranked on the recipe's own
+  vectors: a search costs about 1.1 s instead of 5.5 s.
+- A filter chip bar over sort, rating, working time and every keyword axis; an
+  active chip says which filter it is and how to undo it; counts run over the
+  whole shelf.
+- The grid scrolls instead of paging, the tile tells more, and every recipe list
+  carries the caller's rating.
+- A failed request is not an empty result, and `times_cooked` no longer answers
+  500.
+
+## Home screen — `vue3/src/pages/HomePage.vue`
+
+- Today's plan with a one-tap cook log, in German, with a quieter keyword list.
+- One scroll of 24 suggestions a page; the scroll ends on the count and the
+  suggestions sit under the next days, where they were asked for.
+- A question the home screen can ask: `bis 20`, `bis 30`, `schnell und gut`,
+  `überrasch mich`.
+
+## Shelf and books
+
+- Covers are a 2x2 mosaic of the book's own recipe photos, the whole card is the
+  link, editing sits behind a kebab, and a live name filter searches the shelf.
+- Inside a book: compact tiles instead of full recipe cards, four axis chips,
+  the remaining keywords grouped by axis, most-cooked first.
 - `Rezepte | Alles`: the Grundlagen stay out of the dinner books.
 
-### Search and lists
+## Shopping
 
-- Search by ingredient food name (about 1.1 s per search), the caller's rating on
-  every recipe list.
+- One product is one line, whatever it was called in the recipe.
 
-### Deployment
+## Deployment
 
 - `deploy-vue.sh <tag>` builds the image from `HEAD` plus this worktree's Vue
-  sources, so a sibling worker's unfinished backend edit never ships.
+  sources, so a sibling worker's unfinished backend edit never ships; old build
+  contexts are pruned afterwards.
 
 ## Not merged: upstream 2.7.9 (2026-12-01)
 

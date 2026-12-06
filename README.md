@@ -1,13 +1,24 @@
 # Tandoor — a household fork
 
 A fork of [Tandoor Recipes](https://github.com/vabene1111/recipes) for one
-household, pinned at upstream tag **2.7.8** (`bd52e514`) with 56 commits on top.
-Everything below is the difference; for installation, configuration and the
-feature set take upstream's documentation: <https://docs.tandoor.dev>.
+household, pinned at upstream tag **2.7.8** (`bd52e514`). Everything below is
+what the fork adds; for installation, configuration and the feature set take
+upstream's documentation: <https://docs.tandoor.dev>.
 
 The fork is not a general-purpose distribution. It carries the household's own
-German UI work, and upstream has moved on since the pin — see
-[Upstream](#upstream-and-drift) before deploying anything.
+German UI work and three plugins, and upstream has moved on since the pin — see
+[Upstream and drift](#upstream-and-drift) before deploying anything.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Heute](docs/screenshots/home.jpg) | ![Was koche ich?](docs/screenshots/kitchen.jpg) |
+| **Heute** — today's plan, one scroll of suggestions, one tap to log a cook | **Was koche ich?** — the picker plugin: a funnel over the library, not a wall of chips |
+| ![Meal plan](docs/screenshots/plan.jpg) | ![Recipe](docs/screenshots/recipe.jpg) |
+| **Meal plan** — breakfast, lunch, snack and dinner as rows a card can be dropped into | **Recipe** — the ingredient note is small print, and butter that goes in twice is two rows |
+| ![Books](docs/screenshots/books.jpg) | ![Import](docs/screenshots/import.jpg) |
+| **Books** — covers are a mosaic of the book's own photos, `Rezepte \| Alles` keeps the Grundlagen away | **Import** — URL, text, a wish or a stack of photos, all through the plugin |
 
 ## What differs from upstream
 
@@ -16,23 +27,25 @@ German UI work, and upstream has moved on since the pin — see
 | Cookbook shelf | `vue3/src/pages/BooksPage.vue`, `components/display/BookCard.vue` | covers are a 2x2 mosaic of the book's own photos, the whole card is the link, Bearbeiten/Löschen behind a kebab, live name filter, `Rezepte \| Alles` keeps the Grundlagen (freezing, salting, stocks) out of the way |
 | Inside a book | `vue3/src/pages/BookViewPage.vue`, `BookRecipeTile.vue`, `utils/recipe_axes.ts` | compact tiles instead of full cards, four axis chips, remaining keywords grouped by axis, most-cooked first, one scroll instead of 19 pages |
 | Recipe view | `components/display/IngredientsTable.vue`, `RecipeView.vue` | the ingredient note is small print in the food's own cell on the web and an italic second line under 700 px; no bubble, no icon, no column. Merkmale fold to one line |
-| Home screen | `vue3/src/pages/HomePage.vue` | one scroll of 24-per-page suggestions, the count ends the scroll, the suggestions sit under the next days |
-| Plan | `vue3/src/pages/PlanPage.vue`, `components/plan/*` | breakfast/lunch/dinner as rows a card can be dropped into, a plan for any set of days rather than a calendar week, a dinner pool that reads keyword leaves |
-| Kitchen plugin | `recipes/plugins/kitchen/` | picker page, quarter-star ratings, cook log, diary bridge to SparkyFitness — see its README |
+| Home screen | `vue3/src/pages/HomePage.vue` | one scroll of 24-per-page suggestions, the count ends the scroll, today's plan with a one-tap cook log |
+| Plan | `vue3/src/pages/PlanPage.vue`, `components/plan/*` | breakfast, lunch, snack and dinner as rows a card can be dropped into, a plan for any set of days rather than a calendar week, a dinner pool that reads keyword leaves, the plan as JSON for the Atlas site |
+| Kitchen plugin | `recipes/plugins/kitchen/` | picker page with a Vorauswahl funnel, quarter-star ratings, an editable cook history, the diary bridge to SparkyFitness — see its README |
 | Kitchen chat | `recipes/plugins/chat/`, `vue3/src/plugins/chat/` | `/chat`: a sentence in, dishes out. The model picks a tool (search, detail, planner, Grundlagen, fridge match), each tool answers with real ids, the page draws the cards — see its README |
 | AI import | `recipes/plugins/ai_import/` | URL, text and photo-stack import through the plugin's own `/api/` endpoint, per-space prompt and preview; a split ingredient is two rows with its own portion — see its README |
-| Search and lists | `cookbook/` | search by ingredient food name, the caller's rating on every recipe list |
+| Recipe wish | `vue3/src/pages/RecipeWishPage.vue` | a recipe from a sentence: constraints, a draft edited where it is read, steps with titles and ingredient placeholders |
+| Search and lists | `cookbook/` | search by ingredient food name, a filter chip bar over all axes, the caller's rating on every recipe list, a search in about a second |
+| Shopping | `cookbook/` | one product is one line |
 
 Nothing upstream was removed and no upstream migration was touched: every fork
-change is a template, a Vue component, a plugin or a helper, and the chat
-plugin brings its own two tables (`chat.0001_initial`).
+change is a template, a Vue component, a plugin or a helper, and the chat plugin
+brings its own two tables (`chat.0001_initial`).
 
 ## Build and deploy
 
 The frontend changes on almost every deploy:
 
 ```bash
-./deploy-vue.sh 170         # next free tag number
+./deploy-vue.sh 172         # next free tag number
 ```
 
 The script runs the Vite build, assembles a clean docker context from `HEAD`
@@ -57,15 +70,16 @@ worker — unregister it (or use a private window) before judging a UI change.
 
 ## Upstream and drift
 
-[CHANGELOG.md](CHANGELOG.md) lists every fork commit on top of the pin.
+[CHANGELOG.md](CHANGELOG.md) lists what the fork adds, by area.
 
-Upstream released **2.7.9** on 2026-12-01: batch delete on the shopping list,
-user-preference admin fields, recipe properties for incomplete foods, plus six
-security fixes — SSRF in the Nextcloud storage provider, a household cache that
-survived a batch update, cook logs of private recipes leaking through the API,
-and recipe books accepting recipes from non-owners. None of it is merged here.
-Merging means rebasing 56 commits over a release; until that happens the fork
-sits on the 2.7.8 code base.
+Upstream released **2.7.9** on 2026-12-01: batch delete and check on the shopping
+list, admin fields for user preferences, recipe properties for foods with
+incomplete data, plus five security advisories — SSRF in the Nextcloud storage
+provider, a household cache that survived a batch update, cook logs of private
+recipes leaking through the API, books accepting recipes from non-owners, and an
+import duplicate check that leaked the existence of private recipes. None of it
+is merged here. Merging means rebasing the household's commits over a release;
+until that happens the fork sits on the 2.7.8 code base.
 
 Upstream repository, docs and release notes:
 <https://github.com/vabene1111/recipes> · <https://docs.tandoor.dev>. Licence and
