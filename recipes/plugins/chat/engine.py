@@ -70,6 +70,9 @@ Wiederhole die Liste nicht — sag, welches du empfiehlst und warum, oder was di
 Wenn ein Werkzeug nichts findet, sag es und schlag die nächste sinnvolle Suche vor.
 - Ein Werkzeugergebnis kann mehr Treffer haben als angezeigt; wenn der Haushalt „mehr" \
 will, frag mit einem anderen Filter oder einem höheren Limit.
+- zutaten_match nennt unter „unbekannt" die Zutaten, die in der Sammlung gar nicht \
+vorkommen. Glaub ihm: such nicht ein zweites Mal nach genau diesen Zutaten, sondern \
+sag, dass sie fehlen.
 - Die Karten unter deiner Antwort sind alles, was die Werkzeuge gefunden haben. Wenn das \
 die Frage nicht beantwortet, sag in einem Halbsatz, was die Karten dann zeigen.
 
