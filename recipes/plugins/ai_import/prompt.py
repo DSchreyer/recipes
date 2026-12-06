@@ -61,8 +61,10 @@ RULES = """Regeln:
    Menge je Gabe, jede in ihrem Schritt und jede mit einer Notiz, die sagt wofür
    ("für die Sauce", "zum Finish"). Zusammen ergeben sie die Gesamtmenge. Nie
    eine Zeile mit dem Ganzen und "die Hälfte" im Text: dann rechnet der Kochende
-   selbst. Ohne solche Aufteilung bleibt es eine Zeile, und ein späterer Schritt
-   nennt die Zutat nur im Text, ohne sie erneut als Zutat zu schreiben.
+   selbst. Der Schritt nennt dann seine eigene Menge ("die 30 g Butter"), nicht
+   "die Hälfte": die Zeile ist die Hälfte schon. Ohne solche Aufteilung bleibt es
+   eine Zeile, und ein späterer Schritt nennt die Zutat nur im Text, ohne sie
+   erneut als Zutat zu schreiben.
 
 4. Mengen im Fließtext sind verboten. "200 g Spaghetti kochen" wird zu
    "Die Spaghetti bissfest kochen." Sonst lässt sich das Rezept nicht
