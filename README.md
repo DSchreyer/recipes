@@ -11,19 +11,25 @@ German UI work and three plugins, and upstream has moved on since the pin — se
 
 ## Screenshots
 
+What the fork adds, screen by screen. Everything shown here is either a plugin
+of its own or a page that does not exist in upstream Tandoor.
+
 | | |
 |---|---|
 | ![Heute](docs/screenshots/home.jpg) | ![Was koche ich?](docs/screenshots/kitchen.jpg) |
-| **Heute** — today's plan, one scroll of suggestions, one tap to log a cook | **Was koche ich?** — the picker plugin: a funnel over the library, not a wall of chips |
-| ![Meal plan](docs/screenshots/plan.jpg) | ![Recipe](docs/screenshots/recipe.jpg) |
-| **Meal plan** — breakfast, lunch, snack and dinner as rows a card can be dropped into | **Recipe** — the ingredient note is small print, and butter that goes in twice is two rows |
-| ![Books](docs/screenshots/books.jpg) | ![Import](docs/screenshots/import.jpg) |
-| **Books** — covers are a mosaic of the book's own photos, `Rezepte \| Alles` keeps the Grundlagen away | **Import** — URL, text, a wish or a stack of photos, all through the plugin |
+| **Heute** — `StartPage.vue`: today's plan, one scroll of suggestions, one tap to log a cook | **Was koche ich?** — the picker plugin: a funnel over 221 recipes instead of a wall of chips |
+| ![Plan](docs/screenshots/plan.jpg) | ![Popup](docs/screenshots/plan-popup.jpg) |
+| **Woche planen** — `/plan`, the planner plugin: a dish card per slot, drag it to another day | **The dish popup** — a tap opens numbers per portion, `FD`, the steps and a plan action, without leaving the plan |
+| ![Küchen-Chat](docs/screenshots/chat.jpg) | ![Recipe](docs/screenshots/recipe.jpg) |
+| **Küchen-Chat** — `/chat`: one sentence, seven tools over the library, the answer drawn as real recipe cards | **Recipe view** — the ingredient note is small print, and butter that goes in twice is two rows |
+| ![Import](docs/screenshots/import.jpg) | |
+| **Import** — URL, text, a wish or a stack of photos, all through the plugin | |
 
 ## What differs from upstream
 
 | Area | Where | Difference |
 |---|---|---|
+| Planner plugin | `vue3/src/plugins/kitchen/pages/PlanPage.vue`, `recipes/plugins/kitchen/plan.py` | `/plan`: a Vue page over `plan-data/`, a dish popup with per-portion nutrition and the steps, and a `Vorauswahl` funnel — the Django picker and the cook history stay server-rendered |
 | Cookbook shelf | `vue3/src/pages/BooksPage.vue`, `components/display/BookCard.vue` | covers are a 2x2 mosaic of the book's own photos, the whole card is the link, Bearbeiten/Löschen behind a kebab, live name filter, `Rezepte \| Alles` keeps the Grundlagen (freezing, salting, stocks) out of the way |
 | Inside a book | `vue3/src/pages/BookViewPage.vue`, `BookRecipeTile.vue`, `utils/recipe_axes.ts` | compact tiles instead of full cards, four axis chips, remaining keywords grouped by axis, most-cooked first, one scroll instead of 19 pages |
 | Recipe view | `components/display/IngredientsTable.vue`, `RecipeView.vue` | the ingredient note is small print in the food's own cell on the web and an italic second line under 700 px; no bubble, no icon, no column. Merkmale fold to one line |
