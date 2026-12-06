@@ -30,7 +30,7 @@
         <template v-for="(i, idx) in ingredients" :key="i.id">
             <tr @click="i.checked = !i.checked">
                 <template v-if="i.isHeader">
-                    <td colspan="5" class="font-weight-bold">{{ i.note }}</td>
+                    <td :colspan="showCheckbox ? 4 : 3" class="font-weight-bold">{{ i.note }}</td>
                 </template>
                 <template v-else>
                     <td style="width: 1%; text-wrap: nowrap" class="pa-0 d-print-none" v-if="showCheckbox">
@@ -56,16 +56,7 @@
                             <span v-else>{{ ingredientToFoodString(i, ingredientFactor) }}</span>
 
                         </template>
-                    </td>
-                    <td v-if="useUserPreferenceStore().isPrintMode">
-                        <span class="text-disabled font-italic"> {{ i.note }}</span>
-                    </td>
-                    <td style="width: 1%; text-wrap: nowrap" v-if="!useUserPreferenceStore().isPrintMode">
-                        <v-icon class="far fa-comment float-right"
-                                v-if="i.note != '' && i.note != undefined"
-                                @click.stop="openNoteIdx = openNoteIdx === idx ? null : idx">
-                            <v-tooltip :model-value="openNoteIdx === idx" activator="parent" location="start">{{ i.note }}</v-tooltip>
-                        </v-icon>
+                        <span v-if="noteOf(i)" :class="['ing-note', 'ing-note--' + noteStyle]">{{ noteOf(i) }}</span>
                     </td>
                     <td v-if="showActions">
                         <v-btn density="compact" variant="plain" @click.stop="" icon>
@@ -100,7 +91,7 @@
 
 <script lang="ts" setup>
 import {ApiApi, Ingredient, ShoppingListEntry} from "@/openapi";
-import {computed, ref} from "vue";
+import {computed} from "vue";
 import {calculateFoodAmount} from "../../utils/number_utils";
 import {useUserPreferenceStore} from "../../stores/UserPreferenceStore";
 import {ingredientToFoodString, ingredientToUnitString} from "@/utils/model_utils.ts";
@@ -131,7 +122,16 @@ const props = defineProps({
 
 const ingredients = defineModel<Ingredient[]>({required: true})
 
-const openNoteIdx = ref<number | null>(null)
+// Which shape the ingredient note takes. `?notes=inline|paren|below` exists so all three
+// can be measured in one build; the winner is hardcoded once the measurement is in.
+const NOTE_STYLES = ['inline', 'paren', 'below'] as const
+type NoteStyle = typeof NOTE_STYLES[number]
+const requestedNote = new URLSearchParams(window.location.search).get('notes')
+const noteStyle: NoteStyle = NOTE_STYLES.includes(requestedNote as NoteStyle) ? (requestedNote as NoteStyle) : 'inline'
+
+function noteOf(i: Ingredient): string {
+    return props.showNotes ? (i.note ?? '').trim() : ''
+}
 
 const tableHeaders = computed(() => {
     let headers = [
@@ -171,5 +171,31 @@ function addToShopping(ingredient: Ingredient) {
 
 
 <style scoped>
+/* The ingredient note is a piece of small print, not a control: no bubble to open,
+   no separate column, no tooltip. It rides beside the food on the same line. */
+.ing-note {
+    font-size: .78em;
+    line-height: 1.25;
+    opacity: .62;
+    white-space: normal;
+}
 
+.ing-note--inline {
+    margin-left: .5em;
+}
+
+.ing-note--paren::before {
+    content: '(';
+}
+
+.ing-note--paren::after {
+    content: ')';
+}
+
+.ing-note--below {
+    display: block;
+    margin-top: .1em;
+    font-style: italic;
+    opacity: .7;
+}
 </style>
