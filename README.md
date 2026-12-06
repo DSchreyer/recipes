@@ -19,11 +19,13 @@ German UI work, and upstream has moved on since the pin — see
 | Home screen | `vue3/src/pages/HomePage.vue` | one scroll of 24-per-page suggestions, the count ends the scroll, the suggestions sit under the next days |
 | Plan | `vue3/src/pages/PlanPage.vue`, `components/plan/*` | breakfast/lunch/dinner as rows a card can be dropped into, a plan for any set of days rather than a calendar week, a dinner pool that reads keyword leaves |
 | Kitchen plugin | `recipes/plugins/kitchen/` | picker page, quarter-star ratings, cook log, diary bridge to SparkyFitness — see its README |
+| Kitchen chat | `recipes/plugins/chat/`, `vue3/src/plugins/chat/` | `/chat`: a sentence in, dishes out. The model picks a tool (search, detail, planner, Grundlagen, fridge match), each tool answers with real ids, the page draws the cards — see its README |
 | AI import | `recipes/plugins/ai_import/` | URL, text and photo-stack import through the plugin's own `/api/` endpoint, per-space prompt and preview; a split ingredient is two rows with its own portion — see its README |
 | Search and lists | `cookbook/` | search by ingredient food name, the caller's rating on every recipe list |
 
-Nothing upstream was removed and no database migration was added: every fork
-change is a template, a Vue component, a plugin or a helper.
+Nothing upstream was removed and no upstream migration was touched: every fork
+change is a template, a Vue component, a plugin or a helper, and the chat
+plugin brings its own two tables (`chat.0001_initial`).
 
 ## Build and deploy
 
