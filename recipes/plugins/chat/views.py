@@ -50,7 +50,8 @@ class TurnView(View):
         if not text:
             return JsonResponse({'ok': False, 'message': 'Keine Frage.'}, status=400)
         try:
-            result = engine.answer(space, request.user, text, str(body.get('session') or ''))
+            result = engine.answer(space, request.user, text,
+                                   str(body.get('session') or ''), request=request)
         except Exception as exc:  # the page must show a sentence, not a 500 page
             return JsonResponse({'ok': False,
                                  'message': f'Der Chat ist gescheitert ({type(exc).__name__}).'},

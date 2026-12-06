@@ -120,14 +120,20 @@ def rows(space, fresh: bool = False) -> list[dict]:
     return built
 
 
+def clear(space) -> None:
+    """Forget the snapshot — a recipe was created and must be findable now."""
+    if space is not None:
+        cache.delete(f"chat.library.{space.pk}")
+
+
 def by_id(space) -> dict[int, dict]:
     return {row["id"]: row for row in rows(space)}
 
 
-def card(row: dict) -> dict:
+def card(row: dict, state: str = "") -> dict:
     """What the page draws for one dish: a tile, never a paragraph."""
     nutrition = row.get("nutrition") or {}
-    return {
+    out = {
         "id": row["id"],
         "name": row["name"],
         "image": row["image"],
@@ -141,6 +147,9 @@ def card(row: dict) -> dict:
         "kcal": nutrition.get("kcal"),
         "vegetarian": row["vegetarian"],
     }
+    if state:
+        out["state"] = state
+    return out
 
 
 def short(row: dict) -> dict:

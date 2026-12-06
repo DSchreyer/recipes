@@ -8,8 +8,10 @@ keyword list to extend and no second place where a question is understood.
 Two rules the functions keep, and every new one must keep:
 
 * the answer carries real ids from the database; a tool never invents a dish;
-* a tool never writes. The chat proposes, the page writes after a tap, so the
-  model cannot change the household's plan by being wrong.
+* the read tools never write. The two that create carry it in their name
+  (``rezept_anlegen``, ``rezept_importieren``) and only ever add a new recipe:
+  nothing here changes, renames or deletes an existing one, so a wrong answer
+  leaves a dish to delete rather than a dinner that no longer exists.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from datetime import timedelta
 from cookbook.models import CookLog, MealPlan, ShoppingListEntry, timezone
 from recipes.plugins.kitchen import plan as kplan
 
-from . import library
+from . import cook, library, web
 
 MAX_RESULTS = 25
 DEFAULT_RESULTS = 8
@@ -390,7 +392,107 @@ def achsen(space, achse: str = "") -> dict:
     return {"text": {"achsen": out}, "cards": []}
 
 
+# --- the internet ---------------------------------------------------------------
+
+def web_suche(query: str, limit: int = 6) -> dict:
+    """Search the web: titles, links and a snippet each."""
+    try:
+        found = web.search(query, limit=limit)
+    except web.WebError as exc:
+        return {"text": {"fehler": str(exc)}, "cards": []}
+    return {"text": {"suche": query, "treffer": found}, "cards": []}
+
+
+def web_seite(url: str) -> dict:
+    """Read one page as text: a recipe site, a Wikipedia article, a forum thread."""
+    if not re.match(r"^https?://", (url or "").strip(), re.IGNORECASE):
+        return {"text": {"fehler": "Nur http(s)-Adressen."}, "cards": []}
+    try:
+        page = web.page(url.strip())
+    except Exception as exc:
+        return {"text": {"fehler": f"Seite nicht lesbar: {type(exc).__name__}"}, "cards": []}
+    return {"text": page, "cards": []}
+
+
+def bilder(query: str, limit: int = 5) -> dict:
+    """Photo candidates from Wikimedia Commons, with the page they came from."""
+    try:
+        found = web.find_images(query, limit=limit)
+    except web.WebError as exc:
+        return {"text": {"fehler": str(exc)}, "cards": []}
+    return {"text": {"bilder": found}, "cards": []}
+
+
+# --- creating -------------------------------------------------------------------
+
+def _created(space, recipe, extra: dict, applied: bool) -> dict:
+    """The answer after a write: the new dish as a card, marked as new."""
+    library.clear(space)
+    row = library.by_id(space).get(recipe.pk)
+    text = {
+        "angelegt": True,
+        "nr": recipe.pk,
+        "name": recipe.name,
+        "portionen": float(recipe.servings or 1),
+        "minuten": recipe.working_time or 0,
+        "bild": applied,
+        "url": f"/recipe/{recipe.pk}",
+    }
+    text.update(extra)
+    cards = [library.card(row, state="neu")] if row else []
+    return {"text": text, "cards": cards}
+
+
+def rezept_anlegen(space, user, request, beschreibung: str, portionen: int = 2,
+                   minuten: int | None = None, bild: str = "") -> dict:
+    """A dish that the library does not hold yet, written into it."""
+    try:
+        payload, warnings = cook.from_text(space, user, beschreibung,
+                                           portionen=portionen, minuten=minuten)
+        recipe = cook.save(space, payload, request)
+    except cook.CookError as exc:
+        return {"text": {"angelegt": False, "fehler": str(exc)}, "cards": []}
+    shot = _photo(recipe, request, bild or recipe.name)
+    return _created(space, recipe, {"warnungen": warnings, "bild_treffer": shot}, shot["gesetzt"])
+
+
+def rezept_importieren(space, user, request, url: str, bild: str = "") -> dict:
+    """A page that is a recipe, saved as one — the import dialog's own reading."""
+    try:
+        payload, warnings, images = cook.from_url(space, user, url)
+        recipe = cook.save(space, payload, request)
+    except cook.CookError as exc:
+        return {"text": {"angelegt": False, "fehler": str(exc)}, "cards": []}
+    # The page's own photo first: it shows the dish as the author made it.
+    applied = False
+    for candidate in (images or [])[:2]:
+        if cook.attach_image(recipe, request, candidate):
+            applied = True
+            break
+    shot = {"gesetzt": applied, "quelle": "seite" if applied else ""}
+    if not applied:
+        shot = _photo(recipe, request, bild or recipe.name)
+    return _created(space, recipe, {"warnungen": warnings, "quelle_url": url,
+                                    "bild_treffer": shot}, shot["gesetzt"])
+
+
+def _photo(recipe, request, query: str) -> dict:
+    """Find and attach a photo; report what was tried, so the model can say so."""
+    try:
+        candidates = web.find_images(query, limit=3)
+    except web.WebError as exc:
+        return {"gesetzt": False, "fehler": str(exc), "alternativen": []}
+    if not candidates:
+        return {"gesetzt": False, "grund": "keine Treffer", "alternativen": []}
+    ok = cook.attach_image(recipe, request, candidates[0]["url"])
+    return {"gesetzt": ok, "titel": candidates[0]["titel"], "seite": candidates[0]["seite"],
+            "alternativen": [c["url"] for c in candidates[1:]]}
+
+
 HANDLERS = {
+    "web_suche": web_suche,
+    "web_seite": web_seite,
+    "bilder": bilder,
     "suche_rezepte": suche_rezepte,
     "rezept": rezept,
     "vorschlaege": vorschlaege,
@@ -398,7 +500,13 @@ HANDLERS = {
     "lage": lage,
     "zutaten_match": zutaten_match,
     "achsen": achsen,
+    "rezept_anlegen": rezept_anlegen,
+    "rezept_importieren": rezept_importieren,
 }
+
+# These two are called with the caller's user and request as well: they create a
+# recipe, and Tandoor's serializer needs both (``created_by``, ``request.space``).
+WRITE_HANDLERS = {"rezept_anlegen", "rezept_importieren"}
 
 
 def _fn(name: str, description: str, properties: dict, required: list[str] | None = None) -> dict:
@@ -462,4 +570,43 @@ SPECS = [
     _fn("achsen", "Welche Merkmalswerte es gibt und wie viele Gerichte sie tragen. Für Fragen wie "
                   "'welche Küchen gibt es' oder wenn ein Filter nichts findet.",
         {"achse": {"type": "string", "description": "Teil eines Achsennamens, z. B. 'Herkunft'"}}),
+    _fn("web_suche", "Im Internet suchen: Rezeptseiten, Grundlagen, Herstellerangaben. Gibt Titel, "
+                     "Link und Auszug. Die Sammlung bleibt die erste Quelle — das Internet ist für "
+                     "das, was dort fehlt.",
+        {
+            "query": {"type": "string", "description": "Suchbegriffe, deutsch oder englisch"},
+            "limit": {"type": "integer", "description": "1–10, Standard 6"},
+        },
+        ["query"]),
+    _fn("web_seite", "Eine Seite als Text lesen. Für eine gefundene Rezeptseite, bevor sie "
+                     "importiert oder zitiert wird.",
+        {"url": {"type": "string", "description": "die volle http(s)-Adresse"}},
+        ["url"]),
+    _fn("bilder", "Fotos für ein Gericht suchen (Wikimedia Commons, mit Lizenzseite). Für die "
+                  "Auswahl, wenn der Haushalt ein Bild sehen will.",
+        {
+            "query": {"type": "string", "description": "Gericht oder Zutat, z. B. 'grünes Curry'"},
+            "limit": {"type": "integer", "description": "1–8, Standard 5"},
+        },
+        ["query"]),
+    _fn("rezept_anlegen", "Ein neues Rezept anlegen, das die Sammlung noch nicht hat. Nur wenn der "
+                          "Haushalt das verlangt ('leg das an', 'nimm das in die Sammlung'). Das "
+                          "Rezept wird geschrieben und bekommt ein Foto; die Antwort nennt die "
+                          "neue Nummer. Bestehende Rezepte werden nie verändert.",
+        {
+            "beschreibung": {"type": "string", "description": "das Gericht in ein bis drei Sätzen, "
+                                                             "mit Zutaten und was es besonders macht"},
+            "portionen": {"type": "integer", "description": "Standard 2"},
+            "minuten": {"type": "integer", "description": "Arbeitszeit, wenn der Haushalt eine nennt"},
+            "bild": {"type": "string", "description": "Suchbegriff fürs Foto, Standard: der Rezeptname"},
+        },
+        ["beschreibung"]),
+    _fn("rezept_importieren", "Ein Rezept von einer Webseite in die Sammlung übernehmen. Nimmt das "
+                              "Foto der Seite, wenn sie eines hat. Nur mit einer URL, die wirklich "
+                              "ein Rezept ist.",
+        {
+            "url": {"type": "string", "description": "die Rezeptseite"},
+            "bild": {"type": "string", "description": "Foto-Suchbegriff, falls die Seite keins hat"},
+        },
+        ["url"]),
 ]

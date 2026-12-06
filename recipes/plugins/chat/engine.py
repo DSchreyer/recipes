@@ -30,7 +30,7 @@ from .models import ChatMessage, ChatSession
 
 # Five rounds is two more than a well-asked question needs (search, then the
 # details of one dish) and stops a model that keeps re-searching.
-MAX_ROUNDS = 5
+MAX_ROUNDS = 6
 # The model gets the last eight turns: enough for "und für sechs Personen" to
 # mean the dish before it, short enough that the prompt does not grow per turn.
 HISTORY_TURNS = 8
@@ -42,7 +42,11 @@ CHAT_FUNCTION = 'CHAT'
 # answer to the same question, not a longer list. A detail call adds the one
 # dish being talked about beside them. Without this the page showed ten tiles
 # under an answer that recommended five — measured on the first live turn.
-SEARCH_TOOLS = frozenset({'suche_rezepte', 'zutaten_match', 'vorschlaege'})
+# Tools whose cards are the answer to the current question, so they replace an
+# earlier set rather than piling onto it. A created recipe does too: after
+# "leg das an" the tile is the dish that was just written.
+SET_TOOLS = frozenset({'suche_rezepte', 'zutaten_match', 'vorschlaege',
+                       'rezept_anlegen', 'rezept_importieren'})
 
 EMPHASIS = re.compile(r'\*\*|__|`')
 
@@ -70,6 +74,13 @@ Wiederhole die Liste nicht — sag, welches du empfiehlst und warum, oder was di
 Wenn ein Werkzeug nichts findet, sag es und schlag die nächste sinnvolle Suche vor.
 - Ein Werkzeugergebnis kann mehr Treffer haben als angezeigt; wenn der Haushalt „mehr" \
 will, frag mit einem anderen Filter oder einem höheren Limit.
+- Anlegen darfst du, aber nur auf Verlangen („leg das an", „nimm das in die Sammlung", \
+„speicher das"). Dann rezept_anlegen mit einer Beschreibung aus ein bis drei Sätzen; das \
+Foto sucht das Werkzeug selbst. Nenn in der Antwort die neue Nummer und was drin ist. \
+Ein bestehendes Rezept änderst und löschst du nie.
+- Das Internet ist für das, was die Sammlung nicht hat: web_suche für Rezeptseiten und \
+Grundlagen, web_seite um eine Seite zu lesen, rezept_importieren, wenn dort ein Rezept \
+steht. Lies die Seite vor dem Importieren, und sag in der Antwort, woher es kommt.
 - zutaten_match nennt unter „unbekannt" die Zutaten, die in der Sammlung gar nicht \
 vorkommen. Glaub ihm: such nicht ein zweites Mal nach genau diesen Zutaten, sondern \
 sag, dass sie fehlen.
@@ -178,7 +189,7 @@ def _message_dict(message: dict) -> dict:
     return out
 
 
-def _run_tool(space, call_id: str, name: str, raw_arguments: str) -> tuple[dict, str]:
+def _run_tool(space, user, request, call_id: str, name: str, raw_arguments: str) -> tuple[dict, str]:
     """Run one tool call. An unknown name or bad JSON is answered, not raised:
     the model can correct itself when it reads what went wrong."""
     handler = tools.HANDLERS.get(name)
@@ -192,7 +203,10 @@ def _run_tool(space, call_id: str, name: str, raw_arguments: str) -> tuple[dict,
         payload = {'text': {'fehler': f'Unbekanntes Werkzeug: {name}'}, 'cards': []}
         return payload, json.dumps(payload['text'], ensure_ascii=False)
     try:
-        payload = handler(space, **arguments)
+        if name in tools.WRITE_HANDLERS:
+            payload = handler(space, user, request, **arguments)
+        else:
+            payload = handler(space, **arguments)
     except TypeError as exc:
         payload = {'text': {'fehler': f'Falsche Argumente für {name}: {exc}'}, 'cards': []}
     except Exception as exc:  # a tool must never take the turn down
@@ -200,7 +214,7 @@ def _run_tool(space, call_id: str, name: str, raw_arguments: str) -> tuple[dict,
     return payload, json.dumps(payload.get('text') or {}, ensure_ascii=False)
 
 
-def answer(space, user, text: str, session_key: str = '') -> dict:
+def answer(space, user, text: str, session_key: str = '', request=None) -> dict:
     """One question, one answer. Writes both turns and answers with the reply."""
     text = (text or '').strip()
     session = None
@@ -256,10 +270,10 @@ def answer(space, user, text: str, session_key: str = '') -> dict:
                 parsed = json.loads(raw or '{}')
             except ValueError:
                 parsed = {}
-            payload, as_json = _run_tool(space, call.get('id') or '', name, raw)
+            payload, as_json = _run_tool(space, user, request, call.get('id') or '', name, raw)
             steps.append(_trace_line(name, parsed if isinstance(parsed, dict) else {}, payload))
             fresh = [card for card in payload.get('cards') or [] if card.get('id')]
-            if name in SEARCH_TOOLS and fresh:
+            if name in SET_TOOLS and fresh:
                 cards = fresh
             elif name == 'rezept':
                 for card in fresh:

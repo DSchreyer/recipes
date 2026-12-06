@@ -35,7 +35,10 @@
                             <span v-else class="card__mono">{{ card.name.slice(0, 1) }}</span>
                         </div>
                         <div class="card__body">
-                            <p class="card__name">{{ card.name }}</p>
+                            <p class="card__name">
+                                <span v-if="card.state" class="card__state">{{ card.state }}</span>
+                                {{ card.name }}
+                            </p>
                             <p class="card__meta">
                                 <span v-if="card.minutes">{{ card.minutes }} Min</span>
                                 <span v-if="card.fd" class="card__fd">FD {{ de(card.fd) }}</span>
@@ -397,6 +400,22 @@ onMounted(async () => {
 
 .card__body {
     padding: .45rem .55rem .55rem;
+}
+
+/* A tile that was just written says so: the household asked for a new dish and
+   needs to see which one it is before it is on a plan. */
+.card__state {
+    display: inline-block;
+    margin-right: .35rem;
+    padding: 0 .35rem;
+    border-radius: 4px;
+    background: #1f7a50;
+    color: #fff;
+    font-size: .62rem;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    vertical-align: .08em;
 }
 
 .card__name {
